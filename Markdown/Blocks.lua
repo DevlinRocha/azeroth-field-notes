@@ -6,6 +6,25 @@ local Trim = Inline.Trim
 local Markdown = {}
 ns.Markdown = Markdown
 
+local TASK_MARKER = "^%[([ \txX])%]"
+
+local function NewLines()
+    return { offsets = {}, lazy = {} }
+end
+
+local function AppendLine(lines, content, offset, lazy)
+    local index = #lines + 1
+    lines[index] = content
+    lines.offsets[index] = offset
+    lines.lazy[index] = lazy
+end
+
+local function AppendContent(lines, source, index, content, lazy)
+    -- Container prefixes change, but the line's non-whitespace suffix stays aligned.
+    local offset = source.offsets[index] + #source[index] - #content
+    AppendLine(lines, content, offset, lazy)
+end
+
 local function Leading(line)
     local index, width = 1, 0
     while index <= #line do
@@ -255,18 +274,17 @@ local function CanContinue(line)
 end
 
 local function ReadQuote(lines, index, context, depth)
-    local quoted = { lazy = {} }
+    local quoted = NewLines()
     local lazy = false
     while lines[index] do
         local start, indent = Leading(lines[index])
         local text = lines[index]:sub(start)
         local content = indent < 4 and Quote(text, indent)
         if content ~= nil and content ~= false then
-            quoted[#quoted + 1] = content
+            AppendContent(quoted, lines, index, content)
             lazy = CanContinue(content)
         elseif lazy and not Blank(text) and not Interrupts(text, indent) then
-            quoted[#quoted + 1] = lines[index]
-            quoted.lazy[#quoted] = true
+            AppendContent(quoted, lines, index, lines[index], true)
         else
             break
         end
@@ -276,7 +294,8 @@ local function ReadQuote(lines, index, context, depth)
 end
 
 local function ReadListItem(lines, index, marker)
-    local item = { marker.content, lazy = {} }
+    local item = NewLines()
+    AppendContent(item, lines, index, marker.content)
     local lazy = CanContinue(marker.content)
     index = index + 1
     while lines[index] do
@@ -284,18 +303,17 @@ local function ReadListItem(lines, index, marker)
         local start, indent = Leading(line)
         local text = line:sub(start)
         if Blank(text) then
-            item[#item + 1] = ""
+            AppendContent(item, lines, index, "")
             lazy = false
         elseif indent >= marker.column then
             if #item > 1 and Blank(item[1]) and Blank(item[2]) then
                 break
             end
             local content = Outdent(line, marker.column)
-            item[#item + 1] = content
+            AppendContent(item, lines, index, content)
             lazy = CanContinue(content)
         elseif lazy and not Interrupts(text, indent) and (indent >= 4 or not ListMarker(text, indent)) then
-            item[#item + 1] = line
-            item.lazy[#item] = true
+            AppendContent(item, lines, index, line, true)
         else
             break
         end
@@ -313,11 +331,12 @@ local function ReadList(lines, index, first, context, depth)
         local children, separated = ParseBlocks(item, context, depth + 1)
         local entry = { kind = "item", children = children }
         local firstChild = children[1]
-        if context.gfm and firstChild and firstChild.kind == "paragraph" then
-            local checkbox, label = firstChild.raw:match("^%[([ xX])%]%s+(.*)$")
-            if checkbox then
-                entry.checked = checkbox ~= " "
-                firstChild.raw = label
+        if context.gfm and firstChild and firstChild.offset then
+            local checkbox, label = firstChild.raw:match(TASK_MARKER .. "(.*)$")
+            if checkbox and (label == "" or label:match("^%s")) then
+                entry.checked = checkbox == "x" or checkbox == "X"
+                entry.taskOffset = firstChild.offset + 1
+                firstChild.raw = label:gsub("^%s+", "")
             end
         end
         node.children[#node.children + 1] = entry
@@ -393,6 +412,7 @@ end
 
 local function ReadParagraph(lines, index)
     local paragraph = {}
+    local offset = lines.offsets[index] + Leading(lines[index]) - 1
     while not Blank(lines[index]) do
         local start, indent = Leading(lines[index])
         local text = lines[index]:sub(start)
@@ -409,7 +429,7 @@ local function ReadParagraph(lines, index)
         paragraph[#paragraph + 1] = text
         index = index + 1
     end
-    return { kind = "paragraph", raw = table.concat(paragraph, "\n") }, index
+    return { kind = "paragraph", raw = table.concat(paragraph, "\n"), offset = offset }, index
 end
 
 ParseBlocks = function(lines, context, depth)
@@ -479,6 +499,7 @@ local function Compile(nodes, context)
         if node.raw then
             node.runs = Inline.Parse(node.raw, context)
             node.raw = nil
+            node.offset = nil
         elseif node.kind == "table" then
             CompileRow(node.header, context)
             for _, row in ipairs(node.rows) do
@@ -491,16 +512,27 @@ local function Compile(nodes, context)
 end
 
 function Markdown.Parse(text, extensions)
-    local lines = {}
-    text = text:gsub("\r\n", "\n"):gsub("\r", "\n"):gsub("%z", "�")
-    for line in (text .. "\n"):gmatch("(.-)\n") do
-        lines[#lines + 1] = line
-    end
-    if text:sub(-1) == "\n" then
-        lines[#lines] = nil
+    local lines = NewLines()
+    local start = 1
+    while start <= #text do
+        local ending = text:find("[\r\n]", start)
+        local line = ending and text:sub(start, ending - 1) or text:sub(start)
+        AppendLine(lines, line:gsub("%z", "�"), start)
+        if not ending then
+            break
+        end
+        start = ending + (text:sub(ending, ending + 1) == "\r\n" and 2 or 1)
     end
     local context = { references = {}, gfm = extensions ~= false }
     local nodes = ParseBlocks(lines, context, 0)
     Compile(nodes, context)
     return nodes
+end
+
+function Markdown.ToggleTask(text, offset)
+    local marker = text:sub(offset - 1, offset + 1):match(TASK_MARKER)
+    if marker then
+        local checked = marker ~= "x" and marker ~= "X"
+        return text:sub(1, offset - 1) .. (checked and "x" or " ") .. text:sub(offset + 1), checked
+    end
 end

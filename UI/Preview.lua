@@ -18,6 +18,7 @@ local CODE_TEXT = { 0.84, 0.90, 0.74 }
 local HEAD_BG = { 0.43, 0.31, 0.14, 0.38 }
 local PADDING = 15
 local STRIP = 72
+local CHECKBOX_SIZE = 20
 local HEADING_SIZE = { 23, 19, 16, 14, 13, 12 }
 local ITALIC_FONT = "Interface\\AddOns\\" .. addonName .. "\\Media\\Cardo-Italic.ttf"
 
@@ -243,6 +244,27 @@ function Layout:Table(node, x, y, width)
     return y + 8
 end
 
+function Layout:List(node, x, y, width)
+    for index, entry in ipairs(node.children) do
+        local indent, markerBottom
+        if entry.taskOffset then
+            indent = math.min(width / 4, CHECKBOX_SIZE + 6)
+            local size = math.min(indent, CHECKBOX_SIZE)
+            self.records[#self.records + 1] = {
+                kind = "task", x = x, y = y, width = size, height = size, task = entry,
+            }
+            markerBottom = y + CHECKBOX_SIZE
+        else
+            local marker = node.start and (node.start + index - 1) .. "." or "•"
+            indent = math.min(width / 4, math.max(20, self:Measure(marker, self.heading) + 8))
+            markerBottom = self:Flow({ { text = marker, style = self.heading } }, x + 2, y, indent, self.heading)
+        end
+        local bodyBottom = self:Blocks(entry.children, x + indent, y, width - indent, not node.loose)
+        y = math.max(markerBottom, bodyBottom)
+    end
+    return y + 5
+end
+
 function Layout:Blocks(nodes, x, y, width, compact)
     for _, node in ipairs(nodes) do
         local kind = node.kind
@@ -262,17 +284,7 @@ function Layout:Blocks(nodes, x, y, width, compact)
             self:Rect(x + 1, y, 2, bottom - y, RULE)
             y = bottom + 5
         elseif kind == "list" then
-            for index, entry in ipairs(node.children) do
-                local marker = node.start and (node.start + index - 1) .. "." or "•"
-                if entry.checked ~= nil then
-                    marker = entry.checked and "[x]" or "[ ]"
-                end
-                local indent = math.min(width / 4, math.max(20, self:Measure(marker, self.heading) + 8))
-                local markerBottom = self:Flow({ { text = marker, style = self.heading } }, x + 2, y, indent, self.heading)
-                local bodyBottom = self:Blocks(entry.children, x + indent, y, width - indent, not node.loose)
-                y = math.max(markerBottom, bodyBottom)
-            end
-            y = y + 5
+            y = self:List(node, x, y, width)
         elseif kind == "code" or kind == "html" then
             local top = y
             local inset = math.min(9, width / 8)
@@ -292,9 +304,20 @@ function Layout:Blocks(nodes, x, y, width, compact)
     return y
 end
 
-local function MakeItem(parent, kind, openLink)
+local function MakeItem(parent, kind, preview)
     if kind == "rect" then
         return parent:CreateTexture(nil, "BACKGROUND")
+    end
+    if kind == "task" then
+        local item = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+        item:SetScript("OnClick", function(self)
+            local task = self.task
+            if task then
+                preview:ToggleTask(task)
+                self:SetChecked(task.checked)
+            end
+        end)
+        return item
     end
     local item = CreateFrame("Button", nil, parent)
     local label = Widgets.Label(item)
@@ -308,7 +331,7 @@ local function MakeItem(parent, kind, openLink)
     end
     item:SetScript("OnClick", function(self)
         if self.url then
-            openLink(self.url)
+            preview.openLink(self.url)
         end
     end)
     item:SetScript("OnEnter", function(self)
@@ -323,12 +346,16 @@ local function MakeItem(parent, kind, openLink)
     return item
 end
 
-local function Paint(item, record, parent)
+local function Paint(item, record, parent, tasksEditable)
     item:ClearAllPoints()
     item:SetPoint("TOPLEFT", parent, "TOPLEFT", record.x, -record.y)
     item:SetSize(math.max(1, record.width), record.height)
     if record.kind == "rect" then
         item:SetColorTexture(unpack(record.color))
+    elseif record.kind == "task" then
+        item.task = record.task
+        item:SetChecked(record.task.checked)
+        item:SetEnabled(tasksEditable)
     else
         local style = record.style
         item.url = style.url
@@ -366,6 +393,9 @@ function Preview:Release(index, item)
         GameTooltip:Hide()
     end
     item:Hide()
+    if kind == "task" then
+        item.task = nil
+    end
     self.active[index] = nil
     local pool = self.pools[kind]
     pool[#pool + 1] = item
@@ -400,9 +430,9 @@ function Preview:Visible()
     for index = first, last - 1 do
         if not self.active[index] then
             local record = self.records[index]
-            local item = table.remove(self.pools[record.kind]) or MakeItem(self.child, record.kind, self.openLink)
+            local item = table.remove(self.pools[record.kind]) or MakeItem(self.child, record.kind, self)
             self.active[index] = item
-            Paint(item, record, self.child)
+            Paint(item, record, self.child, self.tasksEditable)
         end
     end
 end
@@ -428,15 +458,31 @@ function Preview:Reflow(resetScroll)
     self:Visible()
 end
 
-function Preview:SetBody(body)
-    if body ~= self.bodySource then
+function Preview:SetBody(body, tasksEditable)
+    local changed = body ~= self.bodySource
+    local wasEditable = self.tasksEditable
+    self.tasksEditable = tasksEditable == true
+    if changed then
         self.bodySource = body
         self.document = body and ns.Markdown.Parse(body) or nil
-        self:Reflow(true)
+    end
+    if changed or self.tasksEditable ~= wasEditable then
+        self:Reflow(changed)
     end
 end
 
-function Preview.New(parent, openLink)
+function Preview:ToggleTask(task)
+    if not self.tasksEditable then
+        return
+    end
+    local body, checked = ns.Markdown.ToggleTask(self.bodySource, task.taskOffset)
+    if body and self.saveTask(self.bodySource, body) then
+        self.bodySource = body
+        task.checked = checked
+    end
+end
+
+function Preview.New(parent, openLink, saveTask)
     local scroll, child = Widgets.Scroll(parent, "PreviewScroll")
     local ruler = Widgets.Label(child)
     ruler:SetWordWrap(false)
@@ -445,9 +491,10 @@ function Preview.New(parent, openLink)
     local codeFont = ChatFontSmall:GetFont()
     local italicFont = ruler:SetFont(ITALIC_FONT, 14) and ITALIC_FONT or nil
     local self = setmetatable({
-        scroll = scroll, child = child, ruler = ruler, openLink = openLink, italic = italicFont,
+        scroll = scroll, child = child, ruler = ruler, openLink = openLink, saveTask = saveTask, italic = italicFont,
         body = { font = bodyFont, size = 14 }, heading = { font = bodyFont, size = 13, strong = true },
-        code = { font = codeFont, size = 13 }, pools = { text = {}, image = {}, rect = {} }, records = {}, active = {},
+        code = { font = codeFont, size = 13 }, pools = { text = {}, image = {}, rect = {}, task = {} },
+        records = {}, active = {}, tasksEditable = false,
     }, Preview)
     scroll:HookScript("OnShow", function() self:Visible() end)
     scroll:HookScript("OnVerticalScroll", function() self:Visible() end)

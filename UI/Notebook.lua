@@ -154,7 +154,7 @@ function Notebook:SyncDetail(focus)
         end
     else
         self.edit:ClearFocus()
-        self.preview:SetBody(hasBody and note.body or nil)
+        self.preview:SetBody(hasBody and note.body or nil, editable)
     end
 end
 
@@ -205,6 +205,17 @@ function Notebook:ChangeMode()
         self:Select(self.note, not self.writing, not self.writing)
         self:RefreshList()
     end
+end
+
+function Notebook:SaveTask(previous, body)
+    local note = self.note
+    if not note or note.deleted or self.writing or note.body ~= previous then
+        return false
+    end
+    self.store:Write(note, body)
+    SetNoteDate(self.modified, note)
+    self:RefreshList()
+    return true
 end
 
 function Notebook:ChangePin()
@@ -421,6 +432,8 @@ function Notebook.New(store)
     self.empty:SetPoint("CENTER", -4, 9)
     self.preview = ns.Preview.New(pane, function(url)
         Widgets.Dialog(frame, "Copy Link", "Press Ctrl+C to copy the destination.", url)
+    end, function(previous, body)
+        return self:SaveTask(previous, body)
     end)
     ArrangeScroll(self.preview.scroll, pane, 6)
     SetupEditor(self, pane)

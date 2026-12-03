@@ -19,7 +19,9 @@ A small Markdown notebook for **World of Warcraft: Forever 1.60.1** (interface 1
 
 ## Markdown
 
-The reader supports CommonMark headings, paragraphs, nested and ordered lists, blockquotes, emphasis, strong emphasis, code spans and blocks, dividers, escapes, entities, links, images, soft and hard breaks, and reference definitions. It also supports pipe tables, read-only task markers, strikethrough, and autolinked web addresses.
+The reader supports CommonMark headings, paragraphs, nested and ordered lists, blockquotes, emphasis, strong emphasis, code spans and blocks, dividers, escapes, entities, links, images, soft and hard breaks, and reference definitions. It also supports pipe tables, checklists, strikethrough, and autolinked web addresses.
+
+Write a checklist in **Edit** mode with `- [ ] Collect herbs` and `- [x] Visit the inn`. Use **View** to click the boxes. Each click updates the Markdown and autosaves with the note. Checkboxes in **Recently Deleted** are read-only.
 
 WoW renders images from installed game files, such as `![Compass](Interface/Icons/INV_Misc_QuestionMark)` or `![Compass](fileid:134400)`. Web images display their alternate text with a copyable URL. Click a link to select its destination for copying. The reader displays raw HTML literally.
 

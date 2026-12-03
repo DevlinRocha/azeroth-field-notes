@@ -1,0 +1,463 @@
+local addonName, ns = ...
+
+local Widgets, Inline = ns.Widgets, ns.Inline
+local Preview = {}
+Preview.__index = Preview
+ns.Preview = Preview
+
+local Layout = {}
+Layout.__index = Layout
+
+local PAPER = { 0.91, 0.87, 0.78 }
+local GOLD = { 1, 0.81, 0.34 }
+local AMBER = { 0.78, 0.65, 0.44 }
+local LINK = { 0.53, 0.80, 1 }
+local RULE = { 0.37, 0.29, 0.17, 0.84 }
+local CODE_BG = { 0.31, 0.24, 0.15, 0.38 }
+local CODE_TEXT = { 0.84, 0.90, 0.74 }
+local HEAD_BG = { 0.43, 0.31, 0.14, 0.38 }
+local PADDING = 15
+local STRIP = 72
+local HEADING_SIZE = { 23, 19, 16, 14, 13, 12 }
+local ITALIC_FONT = "Interface\\AddOns\\" .. addonName .. "\\Media\\Cardo-Italic.ttf"
+
+local function Copy(source)
+    local clone = {}
+    for key, value in pairs(source) do
+        clone[key] = value
+    end
+    return clone
+end
+
+local function ApplyFont(label, style)
+    label:SetFont(style.font, style.size, style.strong and "OUTLINE" or "")
+end
+
+local function CanUseItalic(text)
+    for char in text:gmatch("[\194-\244][\128-\191]+") do
+        local point = ns.Unicode.Decode(char)
+        local latin = point <= 0x024F
+        local combining = point >= 0x0300 and point <= 0x036F
+        local punctuation = point >= 0x2000 and point <= 0x206F
+        if not (latin or combining or punctuation) then
+            return false
+        end
+    end
+    return true
+end
+
+function Layout:Measure(text, style)
+    ApplyFont(self.ruler, style)
+    self.ruler:SetText(Widgets.Literal(text))
+    return self.ruler:GetStringWidth()
+end
+
+function Layout:Rect(x, y, width, height, color)
+    for top = y, y + height - 1, STRIP do
+        self.records[#self.records + 1] = {
+            kind = "rect", x = x, y = top, width = width, height = math.min(STRIP, y + height - top), color = color,
+        }
+    end
+end
+
+local function ImageSource(url)
+    local id = url:match("^[Ff]ile[Ii][Dd]:(%d+)$")
+    if id then
+        id = tonumber(id)
+        return id > 0 and id <= 0x7FFFFFFF and id or nil
+    end
+    local path = url:gsub("/", "\\")
+    if path:lower():match("^interface\\") and not path:find("..", 1, true) and not path:find("[|%c]") then
+        return path
+    end
+end
+
+local function Runs(nodes, style, out)
+    for _, node in ipairs(nodes) do
+        local kind = node.kind
+        if kind == "text" or kind == "code" or kind == "literal" then
+            local runStyle = style
+            if kind == "code" then
+                runStyle = Copy(style)
+                runStyle.code = true
+            end
+            out[#out + 1] = { text = Inline.Text(node), style = runStyle }
+        elseif kind == "break" then
+            out[#out + 1] = { lineBreak = true }
+        elseif kind == "softbreak" then
+            out[#out + 1] = { text = " ", style = style }
+        elseif kind == "image" then
+            local alt = Inline.Plain(node.children)
+            local source = ImageSource(node.url)
+            if source then
+                out[#out + 1] = { image = source, alt = alt, url = style.url }
+            else
+                local imageStyle = Copy(style)
+                imageStyle.url = style.url or (node.url ~= "" and node.url or nil)
+                out[#out + 1] = { text = "[Image: " .. alt .. "]", style = imageStyle }
+            end
+        elseif node.children then
+            local childStyle = Copy(style)
+            if kind == "link" then
+                childStyle.url = node.url
+                childStyle.title = node.title
+            else
+                childStyle[kind] = true
+            end
+            Runs(node.children, childStyle, out)
+        end
+    end
+end
+
+function Layout:Flow(runs, x, y, width, base, alignment, preserveSpaces)
+    local row, advance, pending = {}, 0, 0
+    local lineHeight = base.size + 6
+    local function Flush()
+        local offset = 0
+        if alignment == "CENTER" then
+            offset = math.max(0, (width - advance) / 2)
+        elseif alignment == "RIGHT" then
+            offset = math.max(0, width - advance)
+        end
+        for _, record in ipairs(row) do
+            record.x = record.x + x + offset
+            record.y = y
+            record.height = lineHeight
+            self.records[#self.records + 1] = record
+            if record.style.code then
+                self:Rect(record.x - 1, y - 1, record.width + 2, lineHeight, CODE_BG)
+            end
+        end
+        y = y + lineHeight
+        row, advance, pending = {}, 0, 0
+    end
+    local function Put(value, style, measured, gap)
+        local last = row[#row]
+        if last and last.style == style then
+            last.text = last.text .. (gap > 0 and string.rep(" ", gap) or "") .. value
+            last.width = advance + measured - last.x
+        else
+            row[#row + 1] = { kind = "text", text = value, x = advance, width = measured, style = style }
+        end
+        advance = advance + measured
+    end
+    local function Word(word, style)
+        local gap = pending
+        local measured = self:Measure(word, style)
+        local space = gap > 0 and (self:Measure("M M", style) - self:Measure("MM", style)) * gap or 0
+        if advance > 0 and advance + space + measured > width then
+            Flush()
+            space, gap = 0, 0
+        end
+        if measured <= width then
+            advance = advance + space
+            Put(word, style, measured, gap)
+        else
+            for char in word:gmatch(".[\128-\191]*") do
+                local charWidth = self:Measure(char, style)
+                if advance > 0 and advance + charWidth > width then
+                    Flush()
+                end
+                Put(char, style, charWidth, 0)
+            end
+        end
+        pending = 0
+    end
+    for _, run in ipairs(runs) do
+        if run.lineBreak then
+            Flush()
+        elseif run.image then
+            if #row > 0 then
+                Flush()
+            end
+            local size = math.min(64, width)
+            self.records[#self.records + 1] = {
+                kind = "image", x = x, y = y + 2, width = size, height = size, texture = run.image,
+                alt = run.alt, style = { url = run.url },
+            }
+            y = y + size + 6
+        else
+            local style = run.style
+            if style.code then
+                style.font = self.code.font
+            elseif style.em and self.italic and CanUseItalic(run.text) then
+                style = Copy(style)
+                style.font = self.italic
+            end
+            local value = run.text:gsub("\t", preserveSpaces and "    " or " ")
+            for spaces, word in value:gmatch("( *)([^ ]*)") do
+                if #spaces > 0 and (preserveSpaces or advance > 0) then
+                    pending = preserveSpaces and pending + #spaces or 1
+                end
+                if word ~= "" then
+                    Word(word, style)
+                end
+            end
+        end
+    end
+    if #row > 0 or preserveSpaces then
+        Flush()
+    end
+    return y
+end
+
+function Layout:Inline(nodes, x, y, width, style, alignment)
+    local runs = {}
+    Runs(nodes, style, runs)
+    return self:Flow(runs, x, y, width, style, alignment)
+end
+
+function Layout:Table(node, x, y, width)
+    local columns = #node.header
+    local cellWidth = width / columns
+    local function DrawRow(row, style, background)
+        local start = y
+        local finish = start + style.size + 13
+        for col, cell in ipairs(row) do
+            local left = x + (col - 1) * cellWidth
+            local cellBottom = self:Inline(cell, left + 4, start + 4, math.max(8, cellWidth - 8), style, node.alignment[col])
+            finish = math.max(finish, cellBottom + 4)
+        end
+        self:Rect(x, start, width, finish - start, background)
+        for col = 0, columns do
+            self:Rect(x + col * cellWidth, start, 1, finish - start, RULE)
+        end
+        self:Rect(x, finish, width, 1, RULE)
+        y = finish + 1
+    end
+    if cellWidth < 38 and #node.rows > 0 then
+        for _, row in ipairs(node.rows) do
+            for col, cell in ipairs(row) do
+                y = self:Inline(node.header[col], x, y, width, self.heading)
+                y = self:Inline(cell, x + 10, y, width - 10, self.body) + 3
+            end
+            self:Rect(x, y, width, 1, RULE)
+            y = y + 7
+        end
+        return y + 5
+    end
+    DrawRow(node.header, self.heading, HEAD_BG)
+    for index, row in ipairs(node.rows) do
+        DrawRow(row, self.body, index % 2 == 0 and CODE_BG or { 0.14, 0.11, 0.07, 0.65 })
+    end
+    return y + 8
+end
+
+function Layout:Blocks(nodes, x, y, width, compact)
+    for _, node in ipairs(nodes) do
+        local kind = node.kind
+        if kind == "heading" then
+            local style = Copy(self.heading)
+            style.size = HEADING_SIZE[node.level]
+            y = self:Inline(node.runs, x, y + 3, width, style) + 5
+        elseif kind == "paragraph" then
+            y = self:Inline(node.runs, x, y, width, self.body) + (compact and 2 or 7)
+        elseif kind == "rule" then
+            self:Rect(x, y + 5, width, 1, RULE)
+            y = y + 15
+        elseif kind == "quote" then
+            local inset = math.min(13, width / 8)
+            local bottom = self:Blocks(node.children, x + inset, y + 3, width - inset, compact)
+            bottom = math.max(bottom, y + 15)
+            self:Rect(x + 1, y, 2, bottom - y, RULE)
+            y = bottom + 5
+        elseif kind == "list" then
+            for index, entry in ipairs(node.children) do
+                local marker = node.start and (node.start + index - 1) .. "." or "•"
+                if entry.checked ~= nil then
+                    marker = entry.checked and "[x]" or "[ ]"
+                end
+                local indent = math.min(width / 4, math.max(20, self:Measure(marker, self.heading) + 8))
+                local markerBottom = self:Flow({ { text = marker, style = self.heading } }, x + 2, y, indent, self.heading)
+                local bodyBottom = self:Blocks(entry.children, x + indent, y, width - indent, not node.loose)
+                y = math.max(markerBottom, bodyBottom)
+            end
+            y = y + 5
+        elseif kind == "code" or kind == "html" then
+            local top = y
+            local inset = math.min(9, width / 8)
+            y = y + 6
+            if node.info and node.info ~= "" then
+                y = self:Flow({ { text = node.info, style = self.heading } }, x + inset, y, width - 2 * inset, self.heading)
+            end
+            for _, line in ipairs(node.lines) do
+                y = self:Flow({ { text = line, style = self.code } }, x + inset, y, width - 2 * inset, self.code, nil, true)
+            end
+            self:Rect(x, top, width, y - top + 6, CODE_BG)
+            y = y + 13
+        elseif kind == "table" then
+            y = self:Table(node, x, y, width)
+        end
+    end
+    return y
+end
+
+local function MakeItem(parent, kind, openLink)
+    if kind == "rect" then
+        return parent:CreateTexture(nil, "BACKGROUND")
+    end
+    local item = CreateFrame("Button", nil, parent)
+    local label = Widgets.Label(item)
+    label:SetPoint("TOPLEFT")
+    label:SetWordWrap(false)
+    item.label = label
+    item.line = item:CreateTexture(nil, "ARTWORK")
+    item.icon = kind == "image" and item:CreateTexture(nil, "ARTWORK") or nil
+    if item.icon then
+        item.icon:SetAllPoints()
+    end
+    item:SetScript("OnClick", function(self)
+        if self.url then
+            openLink(self.url)
+        end
+    end)
+    item:SetScript("OnEnter", function(self)
+        local text = self.hint or self.url
+        if text and text ~= "" then
+            GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
+            GameTooltip:AddLine(Widgets.Literal(text), 1, 1, 1, true)
+            GameTooltip:Show()
+        end
+    end)
+    item:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return item
+end
+
+local function Paint(item, record, parent)
+    item:ClearAllPoints()
+    item:SetPoint("TOPLEFT", parent, "TOPLEFT", record.x, -record.y)
+    item:SetSize(math.max(1, record.width), record.height)
+    if record.kind == "rect" then
+        item:SetColorTexture(unpack(record.color))
+    else
+        local style = record.style
+        item.url = style.url
+        item.hint = style.title or record.alt
+        item:EnableMouse(item.url ~= nil or (item.hint ~= nil and item.hint ~= ""))
+        item.line:Hide()
+        if record.kind == "image" then
+            local loaded = item.icon:SetTexture(record.texture)
+            item.icon:SetShown(loaded ~= false)
+            item.label:SetFontObject(GameFontHighlightSmall)
+            item.label:SetText(Widgets.Literal(record.alt ~= "" and record.alt or "Image"))
+            item.label:SetShown(loaded == false)
+        else
+            local color = (item.url and LINK) or (style.strong and GOLD) or (style.em and AMBER)
+                or (style.code and CODE_TEXT) or PAPER
+            ApplyFont(item.label, style)
+            item.label:SetTextColor(unpack(color))
+            item.label:SetText(Widgets.Literal(record.text))
+            item.label:Show()
+            if style.strike or item.url then
+                item.line:ClearAllPoints()
+                item.line:SetPoint("TOPLEFT", item, "TOPLEFT", 0, -(style.strike and style.size / 2 or style.size + 1))
+                item.line:SetSize(math.max(1, record.width), 1)
+                item.line:SetColorTexture(color[1], color[2], color[3], 0.85)
+                item.line:Show()
+            end
+        end
+    end
+    item:Show()
+end
+
+function Preview:Release(index, item)
+    local kind = self.records[index].kind
+    if kind ~= "rect" and GameTooltip:IsOwned(item) then
+        GameTooltip:Hide()
+    end
+    item:Hide()
+    self.active[index] = nil
+    local pool = self.pools[kind]
+    pool[#pool + 1] = item
+end
+
+function Preview:Visible()
+    if not self.scroll:IsVisible() then
+        return
+    end
+    local offset = self.scroll:GetVerticalScroll()
+    local low, high = 1, #self.records + 1
+    local limit = offset - STRIP - 16
+    while low < high do
+        local middle = math.floor((low + high) / 2)
+        if self.records[middle].y < limit then
+            low = middle + 1
+        else
+            high = middle
+        end
+    end
+    local first = low
+    local bottom = offset + self.scroll:GetHeight() + 16
+    local last = first
+    while self.records[last] and self.records[last].y <= bottom do
+        last = last + 1
+    end
+    for index, item in pairs(self.active) do
+        if index < first or index >= last then
+            self:Release(index, item)
+        end
+    end
+    for index = first, last - 1 do
+        if not self.active[index] then
+            local record = self.records[index]
+            local item = table.remove(self.pools[record.kind]) or MakeItem(self.child, record.kind, self.openLink)
+            self.active[index] = item
+            Paint(item, record, self.child)
+        end
+    end
+end
+
+function Preview:Reflow(resetScroll)
+    local width = self.scroll:GetWidth() - 2 * PADDING
+    if width < 30 then
+        return
+    end
+    for index, item in pairs(self.active) do
+        self:Release(index, item)
+    end
+    local layout = setmetatable({
+        records = {}, ruler = self.ruler, body = self.body, heading = self.heading, code = self.code, italic = self.italic,
+    }, Layout)
+    local bottom = layout:Blocks(self.document or {}, PADDING, 12, width)
+    table.sort(layout.records, function(a, b) return a.y < b.y end)
+    self.records = layout.records
+    Widgets.SizeScroll(self.scroll, self.child, bottom + 12)
+    if resetScroll then
+        self.scroll:SetVerticalScroll(0)
+    end
+    self:Visible()
+end
+
+function Preview:SetBody(body)
+    if body ~= self.bodySource then
+        self.bodySource = body
+        self.document = body and ns.Markdown.Parse(body) or nil
+        self:Reflow(true)
+    end
+end
+
+function Preview.New(parent, openLink)
+    local scroll, child = Widgets.Scroll(parent, "PreviewScroll")
+    local ruler = Widgets.Label(child)
+    ruler:SetWordWrap(false)
+    ruler:Hide()
+    local bodyFont = GameFontHighlight:GetFont()
+    local codeFont = ChatFontSmall:GetFont()
+    local italicFont = ruler:SetFont(ITALIC_FONT, 14) and ITALIC_FONT or nil
+    local self = setmetatable({
+        scroll = scroll, child = child, ruler = ruler, openLink = openLink, italic = italicFont,
+        body = { font = bodyFont, size = 14 }, heading = { font = bodyFont, size = 13, strong = true },
+        code = { font = codeFont, size = 13 }, pools = { text = {}, image = {}, rect = {} }, records = {}, active = {},
+    }, Preview)
+    scroll:HookScript("OnShow", function() self:Visible() end)
+    scroll:HookScript("OnVerticalScroll", function() self:Visible() end)
+    scroll:HookScript("OnSizeChanged", function(_, width)
+        if width ~= self.width then
+            self.width = width
+            self:Reflow()
+        else
+            self:Visible()
+        end
+    end)
+    return self
+end

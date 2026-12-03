@@ -1,0 +1,18 @@
+## Interface: 16001
+## Title: Azeroth Field Notes
+## Notes: A lightweight Markdown notebook for World of Warcraft: Forever.
+## Version: 0.0.0
+## IconTexture: Interface\Icons\INV_Misc_Book_09
+## SavedVariables: AzerothFieldNotesDB
+
+Store.lua
+Markdown\Entities.lua
+Markdown\UnicodeData.lua
+Markdown\Unicode.lua
+Markdown\HTML.lua
+Markdown\Inline.lua
+Markdown\Blocks.lua
+UI\Widgets.lua
+UI\Preview.lua
+UI\Notebook.lua
+Addon.lua

@@ -1,0 +1,5 @@
+<Bindings>
+    <Binding name="AZEROTHFIELDNOTES_TOGGLE" header="AZEROTHFIELDNOTES" category="ADDONS">
+        AzerothFieldNotes_Toggle()
+    </Binding>
+</Bindings>

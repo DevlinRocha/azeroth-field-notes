@@ -1,0 +1,41 @@
+# Azeroth Field Notes
+
+A small Markdown notebook for **World of Warcraft: Forever 1.60.1** (interface 16001). The game supplies the window frame, scroll bars, search box, and buttons. Notes are stored through WoW SavedVariables and are shared across characters on the same account and installation.
+
+## Install
+
+1. Exit World of Warcraft: Forever.
+2. Extract the ZIP into the game's `_forever_\Interface\AddOns\` folder. Check that the resulting path ends in `AddOns\AzerothFieldNotes\AzerothFieldNotes.toc`.
+3. Start Forever and type **/fn** in chat. **/fieldnotes** and **/afn** also open the notebook.
+
+**Ctrl+N** opens the notebook when that key is unassigned. To choose another shortcut, use **Options → Keybindings → Azeroth Field Notes**.
+
+## Use
+
+- **New Note** opens the editor. The first content line supplies the note's title.
+- **Edit** shows the original Markdown. **View** displays the formatted note. Edits autosave through the game's regular save cycle on logout or UI reload.
+- Search matches text anywhere in a note. **Pin** keeps a note at the top. **Trash** moves it to **Recently Deleted**, where it can be restored or permanently deleted.
+- Drag the title bar to move the window. Drag the lower-right corner to resize it.
+
+## Markdown
+
+The reader supports CommonMark headings, paragraphs, nested and ordered lists, blockquotes, emphasis, strong emphasis, code spans and blocks, dividers, escapes, entities, links, images, soft and hard breaks, and reference definitions. It also supports pipe tables, read-only task markers, strikethrough, and autolinked web addresses.
+
+WoW renders images from installed game files, such as `![Compass](Interface/Icons/INV_Misc_QuestionMark)` or `![Compass](fileid:134400)`. Web images display their alternate text with a copyable URL. Click a link to select its destination for copying. The reader displays raw HTML literally.
+
+## Source
+
+| File | Responsibility |
+| --- | --- |
+| `Addon.lua` and `Bindings.xml` | Addon lifecycle, slash commands, and the default and configurable keybindings |
+| `Store.lua` | SavedVariables, note lifecycle, search, sorting, and title excerpts |
+| `Markdown/Blocks.lua` and `Markdown/Inline.lua` | Markdown block and inline parsing into a document tree |
+| `Markdown/HTML.lua`, `Unicode.lua`, `UnicodeData.lua`, and `Entities.lua` | HTML boundaries, Unicode classification and case folding, and named entity lookup |
+| `UI/Notebook.lua` | Window, editor, search, selection, and note commands |
+| `UI/Preview.lua` and `UI/Widgets.lua` | Reader layout, recycled render widgets, and shared WoW controls |
+
+The addon uses no addon libraries and allocates its window only when opened. The editor writes directly to storage and the reader lays out Markdown when shown or resized. The list and reader reuse widgets as the viewport scrolls.
+
+The parser matched all 652 examples from the [CommonMark 0.31.2 specification](https://spec.commonmark.org/0.31.2/) in Lua 5.1 with extensions disabled. Targeted tests exercised the added Markdown features and note workflow with mocked WoW widgets. The window still needs a live-client visual check.
+
+The names in `Markdown/Entities.lua` are from the [WHATWG named character references](https://html.spec.whatwg.org/entities.json). Case folding uses the [Unicode Character Database](https://www.unicode.org/Public/17.0.0/ucd/CaseFolding.txt). The included Cardo Italic subset is used for Latin text in italic spans. Its license and the Unicode data license ship with the addon.

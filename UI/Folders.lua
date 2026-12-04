@@ -120,6 +120,9 @@ function Folders:HighlightDrop(row)
 end
 
 function Folders:BeginDrag(note, folder)
+    if not self.frame:IsVisible() then
+        return
+    end
     self.dragNote, self.dragFolder = note, folder
     self.frame:SetScript("OnUpdate", function()
         local row = self:DropRow()

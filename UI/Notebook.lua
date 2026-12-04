@@ -449,10 +449,8 @@ local function SetupEditor(self, parent)
     end)
 end
 
-local function SetupList(self, parent, folders, width)
+local function SetupList(self, parent, width)
     local sidebar = Widgets.Column(parent, width, 0.44)
-    sidebar:SetPoint("TOPLEFT", folders, "TOPRIGHT", 1, 0)
-    sidebar:SetPoint("BOTTOMLEFT", folders, "BOTTOMRIGHT", 1, 0)
 
     self.listTitle = Widgets.Label(sidebar, "GameFontNormal")
     self.listTitle:SetPoint("TOPLEFT", 12, -10)
@@ -471,12 +469,54 @@ end
 
 local function SetupToolbar(self, listPanel)
     local frame = self.frame
+    local toggle = CreateFrame("Button", nil, frame)
+    toggle:SetSize(24, 23)
+    toggle:SetPoint("TOPLEFT", 15, -30)
+    toggle:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
     local folder = Widgets.Button(frame, "New Folder", 96, function() self.folders:Edit() end)
-    folder:SetPoint("TOPLEFT", 15, -30)
+    folder:SetPoint("LEFT", toggle, "RIGHT", 6, 0)
     local new = Widgets.Button(frame, "New Note", 83, function() self:NewNote() end)
-    new:SetPoint("BOTTOMLEFT", listPanel, "TOPLEFT", 8, 7)
     self.move = Widgets.Button(frame, "Move…", 64, function(button) self.folders:NoteMenu(button, self.note) end)
     self.move:SetPoint("LEFT", new, "RIGHT", 5, 0)
+
+    local function ShowFolderTooltip()
+        GameTooltip:SetOwner(toggle, "ANCHOR_RIGHT")
+        GameTooltip:SetText(self.store.data.folderPaneCollapsed and "Show Folders" or "Hide Folders")
+        GameTooltip:Show()
+    end
+    local function HideFolderTooltip(button)
+        if GameTooltip:IsOwned(button) then
+            GameTooltip:Hide()
+        end
+    end
+    local function SetFolderPaneCollapsed(collapsed)
+        local folders = self.folders.frame
+        self.store.data.folderPaneCollapsed = collapsed
+        listPanel:ClearAllPoints()
+        if collapsed then
+            listPanel:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", 2, -1)
+            listPanel:SetPoint("BOTTOMLEFT", frame.Inset, "BOTTOMLEFT", 2, 2)
+        else
+            listPanel:SetPoint("TOPLEFT", folders, "TOPRIGHT", 1, 0)
+            listPanel:SetPoint("BOTTOMLEFT", folders, "BOTTOMRIGHT", 1, 0)
+        end
+        new:SetPoint("BOTTOMLEFT", listPanel, "TOPLEFT", collapsed and 36 or 8, 7)
+        folders:SetShown(not collapsed)
+        folder:SetShown(not collapsed)
+        local texture = "Interface\\Buttons\\UI-SpellbookIcon-" .. (collapsed and "NextPage-" or "PrevPage-")
+        toggle:SetNormalTexture(texture .. "Up")
+        toggle:SetPushedTexture(texture .. "Down")
+    end
+    toggle:SetScript("OnEnter", ShowFolderTooltip)
+    toggle:SetScript("OnLeave", HideFolderTooltip)
+    toggle:SetScript("OnHide", HideFolderTooltip)
+    toggle:SetScript("OnClick", function()
+        SetFolderPaneCollapsed(not self.store.data.folderPaneCollapsed)
+        if GameTooltip:IsOwned(toggle) then
+            ShowFolderTooltip()
+        end
+    end)
+    SetFolderPaneCollapsed(self.store.data.folderPaneCollapsed == true)
 
     local search = CreateFrame("EditBox", "AzerothFieldNotesSearch", frame, "SearchBoxTemplate")
     search:ClearAllPoints()
@@ -588,7 +628,7 @@ function Notebook.New(store, tracking, tracker)
     }, Notebook)
     SetupWindow(self)
     self.folders = Folders.New(self, frame.Inset, self.folderWidth)
-    local listPanel = SetupList(self, frame.Inset, self.folders.frame, self.listWidth)
+    local listPanel = SetupList(self, frame.Inset, self.listWidth)
     local pane = CreateFrame("Frame", nil, frame.Inset)
     pane:SetPoint("TOPLEFT", listPanel, "TOPRIGHT", 1, 0)
     pane:SetPoint("BOTTOMRIGHT", frame.Inset, "BOTTOMRIGHT", -2, 2)

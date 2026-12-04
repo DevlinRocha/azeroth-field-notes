@@ -328,6 +328,12 @@ local function ReadList(lines, index, first, context, depth)
     local node = { kind = "list", start = first.number, children = {} }
     local marker, trailing = first, 0
     repeat
+        if context.listOffset and (not context.nestedOnly or depth > 0) then
+            local start = Leading(lines[index])
+            if lines.offsets[index] + start - 1 == context.listOffset then
+                context.listMarker = marker
+            end
+        end
         local item
         item, index = ReadListItem(lines, index, marker)
         local children, separated = ParseBlocks(item, context, depth + 1)
@@ -520,7 +526,7 @@ local function Compile(nodes, context)
     end
 end
 
-function Markdown.Parse(text, extensions)
+local function SplitLines(text)
     local lines = NewLines()
     local start = 1
     while start <= #text do
@@ -532,10 +538,70 @@ function Markdown.Parse(text, extensions)
         end
         start = ending + (text:sub(ending, ending + 1) == "\r\n" and 2 or 1)
     end
+    return lines
+end
+
+function Markdown.Parse(text, extensions)
     local context = { references = {}, gfm = extensions ~= false }
-    local nodes = ParseBlocks(lines, context, 0)
+    local nodes = ParseBlocks(SplitLines(text), context, 0)
     Compile(nodes, context)
     return nodes
+end
+
+local function FindListMarker(text, offset, nestedOnly)
+    local context = { references = {}, gfm = true, listOffset = offset, nestedOnly = nestedOnly }
+    ParseBlocks(SplitLines(text), context, 0)
+    return context.listMarker
+end
+
+function Markdown.ContinueList(text, cursor, nested)
+    local nextChar = text:sub(cursor + 1, cursor + 1)
+    if nextChar ~= "" and nextChar ~= "\n" and nextChar ~= "\r" then
+        return
+    end
+    local before = text:sub(1, cursor)
+    local lineStart = (before:match("^.*()[\r\n]") or 0) + 1
+    local line = before:sub(lineStart)
+    local start, width = Leading(line)
+    local candidate = ListMarker(line:sub(start), width)
+    if not candidate then
+        return
+    end
+
+    -- Use block parsing to distinguish list items from dividers and literal text in code blocks.
+    local offset = lineStart + start - 1
+    local marker = FindListMarker(before, offset)
+    if not marker then
+        -- An empty first child cannot interrupt its parent's paragraph until it has text.
+        if width > 0 and Blank(candidate.content) and line:match("[ \t]$") then
+            local previous = before:sub(1, lineStart - 1):gsub("[\r\n]+$", "")
+            local parentLine = previous:sub((previous:match("^.*()[\r\n]") or 0) + 1)
+            local parentStart, parentIndent = Leading(parentLine)
+            if parentIndent < width and ListMarker(parentLine:sub(parentStart), parentIndent)
+                and FindListMarker(before .. "item", offset, true) then
+                return "", lineStart - 1
+            end
+        end
+        return
+    end
+
+    local checkbox, label = marker.content:match(TASK_MARKER .. "(.*)$")
+    local task = checkbox and (label == "" or label:match("^[ \t]"))
+    local content = task and label or marker.content
+    if Blank(content) then
+        return "", lineStart - 1
+    end
+
+    local indent = line:sub(1, start - 1)
+    if nested then
+        indent = indent .. string.rep(" ", marker.column - marker.indent)
+    end
+    local prefix = marker.delimiter
+    if marker.number then
+        local number = nested and 1 or math.min(marker.number + 1, 999999999)
+        prefix = number .. prefix
+    end
+    return indent .. prefix .. (task and " [ ] " or " ")
 end
 
 function Markdown.ToggleTask(text, offset)

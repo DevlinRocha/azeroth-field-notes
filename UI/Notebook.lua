@@ -318,7 +318,7 @@ local function SetupEditor(self, parent)
         scroll:UpdateScrollChildRect()
         scroll:SetVerticalScroll(math.min(desired, scroll:GetVerticalScrollRange()))
     end)
-    edit:SetScript("OnTextChanged", function(box)
+    local function UpdateText(box)
         local body = box:GetText() or ""
         hint:SetShown(body == "")
         scroll:UpdateScrollChildRect()
@@ -326,6 +326,29 @@ local function SetupEditor(self, parent)
             self.store:Write(self.note, ns.Store.DecodeEditorText(body))
             SetNoteDate(self.modified, self.note)
         end
+    end
+    edit:SetScript("OnTextChanged", UpdateText)
+    edit:SetScript("OnEnterPressed", function(box)
+        local text = box:GetText() or ""
+        local cursor = box:GetCursorPosition()
+        local prefix, clearFrom = ns.Markdown.ContinueList(text, cursor, IsShiftKeyDown())
+        if not prefix then
+            box:Insert("\n")
+            return
+        end
+
+        -- Insert the newline through the edit box so Enter still replaces highlighted text.
+        self.loading = true
+        box:Insert("\n")
+        local after = box:GetCursorPosition()
+        if after == cursor + 1 and #box:GetText() == #text + 1 then
+            if clearFrom then
+                box:HighlightText(clearFrom, after)
+            end
+            box:Insert(prefix)
+        end
+        self.loading = false
+        UpdateText(box)
     end)
     self.editScroll, self.edit = scroll, edit
 end

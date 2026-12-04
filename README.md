@@ -36,6 +36,8 @@ Use `\|` for a literal pipe inside a cell. Leave a blank line after the table be
 
 In **View**, hover over a code block or a `>` blockquote and click the copy icon. Press **Ctrl+C** to copy the selected contents.
 
+For a blockquote, click the chat-link icon below Copy and choose a channel. The quote opens in that channel's chat box with clickable item links. Press **Enter** to send it. Other link destinations appear as text.
+
 Write a checklist in **Edit** mode with `- [ ] Collect herbs` and `- [x] Visit the inn`. Use **View** to click the boxes. Each click updates the Markdown and autosaves with the note. Checkboxes in **Recently Deleted** are read-only.
 
 Click **Track** above a checklist in **View** to pin it under **Field Notes** in the native Objectives tracker. Click the checkbox beside a task to check or uncheck it. Hover over the checkbox to see what clicking will do. The change saves to the note's Markdown and updates its progress. Click the tracked title to open the checklist, or click **Untrack** in the note to remove it from Objectives. Tracked checklists are saved with the note and are hidden while it is in **Recently Deleted**.
@@ -53,6 +55,7 @@ WoW renders images from installed game files, such as `![Compass](Interface/Icon
 | `UI/Notebook.lua` | Window, editor, search, selection, and note commands |
 | `UI/Preview.lua` and `UI/Widgets.lua` | Reader layout, recycled render widgets, and shared WoW controls |
 | `UI/ItemLinks.lua` | Compact editor links and item name lookup |
+| `UI/QuoteShare.lua` | Blockquote sharing through the native chat channel menu |
 | `Markdown/Checklists.lua`, `Tracking.lua`, and `UI/ObjectiveTracker.*` | Checklist groups, persistent tracking, and the native Objectives module |
 
 The addon uses no addon libraries and allocates its window only when opened. The editor writes directly to storage and the reader lays out Markdown when shown or resized. The list and reader reuse widgets as the viewport scrolls.

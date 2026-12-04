@@ -87,24 +87,54 @@ local function MakeDialog(parent)
 
     frame:SetScript("OnHide", function()
         frame.edit:ClearFocus()
+        if frame.copyEdit then
+            frame.copyEdit:ClearFocus()
+        end
         frame.action = nil
     end)
     return frame
 end
 
-function Widgets.Dialog(parent, title, prompt, url, action)
+local function AddCopyBox(frame)
+    local scroll, edit = Widgets.Scroll(frame, "CopyScroll", "EditBox")
+    scroll:SetPoint("TOPLEFT", frame.prompt, "BOTTOMLEFT", 0, -7)
+    scroll:SetPoint("BOTTOMRIGHT", -34, 45)
+    scroll.scrollBarHideable = true
+    local background = Widgets.Swatch(scroll, "BACKGROUND", 0, 0, 0, 0.38)
+    background:SetAllPoints()
+    edit:SetMultiLine(true)
+    edit:SetAutoFocus(false)
+    edit:SetFontObject(ChatFontNormal)
+    edit:SetTextInsets(6, 6, 5, 5)
+    edit:SetScript("OnEscapePressed", function() frame:Hide() end)
+    edit:SetScript("OnTextChanged", function() scroll:UpdateScrollChildRect() end)
+    frame.copyScroll, frame.copyEdit = scroll, edit
+end
+
+function Widgets.Dialog(parent, title, prompt, text, action, multiline)
     parent.noteDialog = parent.noteDialog or MakeDialog(parent)
     local frame = parent.noteDialog
+    if multiline and not frame.copyEdit then
+        AddCopyBox(frame)
+    end
+    frame:SetHeight(multiline and 230 or 126)
     frame:SetTitle(title)
     frame.prompt:SetText(prompt)
-    frame.edit:SetShown(url ~= nil)
+    frame.edit:SetShown(text ~= nil and not multiline)
+    if frame.copyScroll then
+        frame.copyScroll:SetShown(multiline == true)
+    end
     frame.accept:SetShown(action ~= nil)
     frame.cancel:SetText(action and CANCEL or CLOSE)
     frame.action = action
     frame:Show()
-    if url then
-        frame.edit:SetText(url)
-        frame.edit:SetFocus()
-        frame.edit:HighlightText()
+    if text then
+        local edit = multiline and frame.copyEdit or frame.edit
+        edit:SetText(text)
+        edit:SetFocus()
+        edit:HighlightText()
+        if multiline then
+            frame.copyScroll:SetVerticalScroll(0)
+        end
     end
 end

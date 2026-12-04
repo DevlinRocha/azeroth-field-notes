@@ -14,8 +14,8 @@ A small Markdown notebook for **World of Warcraft: Forever 1.60.1** (interface 1
 
 - New installations start with **Elwynn Field Journal**, an editable note that shows what Markdown can do.
 - **New Note** opens a blank editor. The first content line supplies the note's title.
-- **Edit** shows the original Markdown. **View** displays the formatted note. Edits autosave through the game's regular save cycle on logout or UI reload.
-- To link an item, place the cursor in the note editor and **Shift-click** the item in your bags, on your character, or in chat. In **View**, hover over the link for the item tooltip, or click it to keep the item details open.
+- **Edit** shows the Markdown with item links displayed as compact blue names. **View** displays the formatted note. Edits autosave through the game's regular save cycle on logout or UI reload.
+- To link an item, place the cursor in the note editor and **Shift-click** the item in your bags, on your character, or in chat. You can also type an exact item name like `[Runecloth]`. **View** links the name when WoW has that item in its local cache. Hover for the tooltip or click to keep the details open.
 - Search matches text anywhere in a note. **Pin** keeps a note at the top. **Trash** moves it to **Recently Deleted**, where it can be restored or permanently deleted.
 - Drag the title bar to move the window. Drag the lower-right corner to resize it.
 
@@ -52,6 +52,7 @@ WoW renders images from installed game files, such as `![Compass](Interface/Icon
 | `Markdown/HTML.lua`, `Unicode.lua`, `UnicodeData.lua`, and `Entities.lua` | HTML boundaries, Unicode classification and case folding, and named entity lookup |
 | `UI/Notebook.lua` | Window, editor, search, selection, and note commands |
 | `UI/Preview.lua` and `UI/Widgets.lua` | Reader layout, recycled render widgets, and shared WoW controls |
+| `UI/ItemLinks.lua` | Compact editor links and item name lookup |
 | `Markdown/Checklists.lua`, `Tracking.lua`, and `UI/ObjectiveTracker.*` | Checklist groups, persistent tracking, and the native Objectives module |
 
 The addon uses no addon libraries and allocates its window only when opened. The editor writes directly to storage and the reader lays out Markdown when shown or resized. The list and reader reuse widgets as the viewport scrolls.

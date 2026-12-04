@@ -1,6 +1,6 @@
 local _, ns = ...
 
-local Widgets = ns.Widgets
+local Widgets, ItemLinks = ns.Widgets, ns.ItemLinks
 local Notebook = {}
 Notebook.__index = Notebook
 ns.Notebook = Notebook
@@ -146,7 +146,7 @@ function Notebook:SyncDetail(focus)
     if writing then
         self.preview:SetBody(nil)
         self.loading = true
-        local text = ns.Store.EncodeEditorText(note.body)
+        local text = ItemLinks.ToEditor(note.body)
         self.edit:SetText(text)
         self.edit:SetCursorPosition(#text)
         self.loading = false
@@ -241,7 +241,7 @@ function Notebook:TrackedTaskChanged(note)
             local cursor = self.edit:GetCursorPosition()
             local scroll = self.editScroll:GetVerticalScroll()
             self.loading = true
-            self.edit:SetText(ns.Store.EncodeEditorText(note.body))
+            self.edit:SetText(ItemLinks.ToEditor(note.body))
             self.edit:SetCursorPosition(cursor)
             self.loading = false
             self.editScroll:SetVerticalScroll(math.min(scroll, self.editScroll:GetVerticalScrollRange()))
@@ -323,7 +323,7 @@ local function SetupEditor(self, parent)
         hint:SetShown(body == "")
         scroll:UpdateScrollChildRect()
         if self.note and self.writing and not self.loading then
-            self.store:Write(self.note, ns.Store.DecodeEditorText(body))
+            self.store:Write(self.note, ItemLinks.ToMarkdown(body))
             SetNoteDate(self.modified, self.note)
         end
     end)
@@ -333,9 +333,9 @@ local function SetupEditor(self, parent)
             or not IsModifiedClick("CHATLINK") or ChatFrameUtil.GetActiveWindow() then
             return
         end
-        local markdown = Widgets.ItemLinkMarkdown(link)
-        if markdown then
-            edit:Insert(ns.Store.EncodeEditorText(markdown))
+        local url, name = ItemLinks.Parts(link)
+        if url then
+            edit:Insert(ItemLinks.EditorLink(url, name))
 
             -- The chat hook does not consume the click, so a bag or vendor can also open the stack split popup.
             local split = StackSplitFrame

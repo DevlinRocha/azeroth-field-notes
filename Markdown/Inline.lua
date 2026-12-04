@@ -261,6 +261,43 @@ local function LinkAt(text, pos, references, image)
     end
 end
 
+function Inline.RewriteItemLinks(text, rewrite, literal)
+    local out, start, pos = {}, 1, 1
+    while pos <= #text do
+        local at = text:find("[\\`%[<]", pos)
+        if not at then
+            break
+        end
+        local char = text:sub(at, at)
+        pos = at + 1
+        if char == "\\" and text:sub(pos, pos):match("%p") then
+            pos = pos + 1
+        elseif char == "`" then
+            local after = RunEnd(text, at, char)
+            local _, close = CodeSpan(text, at, after)
+            pos = close or after
+        elseif char == "<" then
+            local _, _, after = AngleLink(text, at)
+            pos = after or ns.HTML.InlineEnd(text, at) or pos
+        elseif char == "[" and (at == 1 or text:sub(at - 1, at - 1) ~= "!") then
+            local close = LabelEnd(text, pos, false)
+            if close then
+                local url, after = text:match("^%((item:[%w:%-]+)%)()", close + 1)
+                if url then
+                    local replacement = rewrite(text:sub(pos, close - 1), url, text:sub(at, after - 1))
+                    if replacement then
+                        out[#out + 1] = literal(text:sub(start, at - 1))
+                        out[#out + 1] = replacement
+                        start, pos = after, after
+                    end
+                end
+            end
+        end
+    end
+    out[#out + 1] = literal(text:sub(start))
+    return table.concat(out)
+end
+
 AngleLink = function(text, pos)
     local value = text:match("^<([^<>%s]+)>", pos)
     if not value then
@@ -439,6 +476,13 @@ local function Parse(text, context, allowBareLinks, depth)
                 if image or not ContainsLink(children) then
                     Append(tokens, { kind = image and "image" or "link", url = url, title = title, children = children })
                     nextPos = after
+                end
+            elseif not image and depth == 0 and context.gfm and (pos == 1 or text:sub(pos - 1, pos - 1) ~= "]") then
+                local name, ending = text:match("^%[([^%[%]\n]+)%]()", pos)
+                if name and name:find("%S") and not name:find("[\\`*_~<&]")
+                    and not text:sub(ending, ending):match("[(:%[]") then
+                    Append(tokens, { kind = "itemName", text = text:sub(pos, ending - 1), name = name })
+                    nextPos = ending
                 end
             end
         elseif char == "<" or (allowBareLinks and (char == "h" or char == "w")) then

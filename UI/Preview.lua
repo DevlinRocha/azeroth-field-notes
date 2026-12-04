@@ -1,6 +1,6 @@
 local addonName, ns = ...
 
-local Widgets, Inline = ns.Widgets, ns.Inline
+local Widgets, Inline, ItemLinks = ns.Widgets, ns.Inline, ns.ItemLinks
 local Preview = {}
 Preview.__index = Preview
 ns.Preview = Preview
@@ -84,7 +84,16 @@ end
 local function Runs(nodes, style, out)
     for _, node in ipairs(nodes) do
         local kind = node.kind
-        if kind == "text" or kind == "code" or kind == "literal" then
+        if kind == "itemName" then
+            local url, name = ItemLinks.Lookup(node.name)
+            local runStyle = style
+            if url then
+                runStyle = Copy(style)
+                runStyle.url = url
+                runStyle.itemHyperlink = ItemLinks.Hyperlink(url, name)
+            end
+            out[#out + 1] = { text = name or node.text, style = runStyle }
+        elseif kind == "text" or kind == "code" or kind == "literal" then
             local runStyle = style
             if kind == "code" then
                 runStyle = Copy(style)
@@ -110,9 +119,8 @@ local function Runs(nodes, style, out)
             if kind == "link" then
                 childStyle.url = node.url
                 childStyle.title = node.title
-                if Widgets.IsItemLink(node.url) then
-                    local name = Widgets.Literal(Inline.Plain(node.children))
-                    childStyle.itemHyperlink = ("|H%s|h[%s]|h"):format(node.url, name)
+                if ItemLinks.IsTarget(node.url) then
+                    childStyle.itemHyperlink = ItemLinks.Hyperlink(node.url, Inline.Plain(node.children))
                 end
             else
                 childStyle[kind] = true

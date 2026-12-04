@@ -219,12 +219,29 @@ end
 function Layout:Table(node, x, y, width)
     local columns = #node.header
     local cellWidth = width / columns
+    if cellWidth < 38 then
+        local inset = math.min(10, width / 4)
+        local rows = #node.rows > 0 and node.rows or { {} }
+        for _, row in ipairs(rows) do
+            for col, cell in ipairs(node.header) do
+                y = self:Inline(cell, x, y, width, self.heading)
+                if row[col] then
+                    y = self:Inline(row[col], x + inset, y, width - inset, self.body)
+                end
+                y = y + 3
+            end
+            self:Rect(x, y, width, 1, RULE)
+            y = y + 7
+        end
+        return y + 5
+    end
+
     local function DrawRow(row, style, background)
         local start = y
         local finish = start + style.size + 13
         for col, cell in ipairs(row) do
             local left = x + (col - 1) * cellWidth
-            local cellBottom = self:Inline(cell, left + 4, start + 4, math.max(8, cellWidth - 8), style, node.alignment[col])
+            local cellBottom = self:Inline(cell, left + 4, start + 4, cellWidth - 8, style, node.alignment[col])
             finish = math.max(finish, cellBottom + 4)
         end
         self:Rect(x, start, width, finish - start, background)
@@ -233,17 +250,6 @@ function Layout:Table(node, x, y, width)
         end
         self:Rect(x, finish, width, 1, RULE)
         y = finish + 1
-    end
-    if cellWidth < 38 and #node.rows > 0 then
-        for _, row in ipairs(node.rows) do
-            for col, cell in ipairs(row) do
-                y = self:Inline(node.header[col], x, y, width, self.heading)
-                y = self:Inline(cell, x + 10, y, width - 10, self.body) + 3
-            end
-            self:Rect(x, y, width, 1, RULE)
-            y = y + 7
-        end
-        return y + 5
     end
     DrawRow(node.header, self.heading, HEAD_BG)
     for index, row in ipairs(node.rows) do

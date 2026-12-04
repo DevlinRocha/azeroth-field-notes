@@ -140,15 +140,15 @@ local function ListMarker(text, indent)
     return { delimiter = delimiter, number = number, indent = indent, column = markerEnd + padding, content = content }
 end
 
-local function Interrupts(text, indent)
+local function StartsBlock(text, indent, inParagraph)
     if indent >= 4 then
-        return false
+        return not inParagraph
     end
-    if Heading(text) or Thematic(text) or Fence(text) or Quote(text) ~= nil or HTML.BlockStart(text, true) then
+    if Heading(text) or Thematic(text) or Fence(text) or Quote(text) ~= nil or HTML.BlockStart(text, inParagraph) then
         return true
     end
     local marker = ListMarker(text, indent)
-    return marker and (not marker.number or marker.number == 1) and marker.content ~= ""
+    return marker and (not inParagraph or ((not marker.number or marker.number == 1) and marker.content ~= ""))
 end
 
 local function SplitRow(text)
@@ -179,21 +179,23 @@ local function SplitRow(text)
     return cells, foundPipe
 end
 
-local function TableHeader(line, delimiter)
-    if not delimiter then
+local function TableHeader(lines, index, text)
+    local delimiter = lines[index + 1]
+    if not delimiter or lines.lazy[index + 1] or not delimiter:match("^[ \t]*[|:%-]") then
         return
     end
-    local columns, hasPipe = SplitRow(line)
-    if not hasPipe or #columns == 0 then
+    local _, indent = Leading(delimiter)
+    if indent >= 4 then
         return
     end
-    local cells = SplitRow(delimiter)
-    if #columns ~= #cells then
+    local columns, headerHasPipe = SplitRow(text)
+    local cells, delimiterHasPipe = SplitRow(delimiter)
+    if #columns == 0 or #columns ~= #cells or not (headerHasPipe or delimiterHasPipe) then
         return
     end
     local alignment = {}
     for index, cell in ipairs(cells) do
-        if not cell:match("^:?-+:?$") then
+        if not cell:match("^:?%-+:?$") then
             return
         end
         local left, right = cell:sub(1, 1) == ":", cell:sub(-1) == ":"
@@ -270,7 +272,7 @@ local function CanContinue(line)
         start, indent = Leading(inner)
         text = inner:sub(start)
     end
-    return indent < 4 and not Blank(text) and not Interrupts(text, indent) and not HTML.BlockStart(text)
+    return indent < 4 and not Blank(text) and not StartsBlock(text, indent, true) and not HTML.BlockStart(text)
 end
 
 local function ReadQuote(lines, index, context, depth)
@@ -283,7 +285,7 @@ local function ReadQuote(lines, index, context, depth)
         if content ~= nil and content ~= false then
             AppendContent(quoted, lines, index, content)
             lazy = CanContinue(content)
-        elseif lazy and not Blank(text) and not Interrupts(text, indent) then
+        elseif lazy and not Blank(text) and not StartsBlock(text, indent, true) then
             AppendContent(quoted, lines, index, lines[index], true)
         else
             break
@@ -312,7 +314,7 @@ local function ReadListItem(lines, index, marker)
             local content = Outdent(line, marker.column)
             AppendContent(item, lines, index, content)
             lazy = CanContinue(content)
-        elseif lazy and not Interrupts(text, indent) and (indent >= 4 or not ListMarker(text, indent)) then
+        elseif lazy and not StartsBlock(text, indent, true) and (indent >= 4 or not ListMarker(text, indent)) then
             AppendContent(item, lines, index, line, true)
         else
             break
@@ -366,10 +368,13 @@ local function ReadTable(lines, index, header, alignment)
     while not Blank(lines[index]) do
         local start, indent = Leading(lines[index])
         local text = lines[index]:sub(start)
-        if Interrupts(text, indent) then
+        if StartsBlock(text, indent) then
             break
         end
         local cells = SplitRow(text)
+        if #cells == 0 then
+            break
+        end
         for col = 1, #header do
             cells[col] = cells[col] or ""
         end
@@ -410,19 +415,29 @@ local function ReadDefinition(lines, index, text, references)
     end
 end
 
-local function ReadParagraph(lines, index)
+local function ReadParagraph(lines, index, context)
     local paragraph = {}
     local offset = lines.offsets[index] + Leading(lines[index]) - 1
     while not Blank(lines[index]) do
         local start, indent = Leading(lines[index])
         local text = lines[index]:sub(start)
-        if #paragraph > 0 and not (lines.lazy and lines.lazy[index]) then
+        local lazy = lines.lazy[index]
+        if #paragraph > 0 and not lazy then
             local trimmed = Trim(text)
             if indent < 4 and (trimmed:match("^=+$") or trimmed:match("^%-+$")) then
                 local level = trimmed:sub(1, 1) == "=" and 1 or 2
                 return { kind = "heading", level = level, raw = table.concat(paragraph, "\n") }, index + 1
             end
-            if Interrupts(text, indent) then
+            if StartsBlock(text, indent, true) then
+                break
+            end
+        end
+        if context.gfm and not lazy and indent < 4 then
+            local header, alignment = TableHeader(lines, index, text)
+            if header then
+                if #paragraph == 0 then
+                    return ReadTable(lines, index, header, alignment)
+                end
                 break
             end
         end
@@ -453,10 +468,6 @@ ParseBlocks = function(lines, context, depth)
             local marker, info = Fence(text)
             local afterDefinition = ReadDefinition(lines, index, text, context.references)
             local list = ListMarker(text, indent)
-            local header, alignment
-            if context.gfm then
-                header, alignment = TableHeader(text, lines[index + 1])
-            end
             local htmlClose, ignoreCase = HTML.BlockStart(text)
             if marker then
                 node, index = ReadFence(lines, index, indent, marker, info)
@@ -473,10 +484,8 @@ ParseBlocks = function(lines, context, depth)
             elseif afterDefinition then
                 separated = separated or pendingBlank
                 index = afterDefinition
-            elseif header then
-                node, index = ReadTable(lines, index, header, alignment)
             else
-                node, index = ReadParagraph(lines, index)
+                node, index = ReadParagraph(lines, index, context)
             end
         end
         if node then

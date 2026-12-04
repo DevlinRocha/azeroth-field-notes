@@ -4,6 +4,51 @@ local Store = {}
 Store.__index = Store
 ns.Store = Store
 
+-- EditBox uses doubled pipes and backslashes. Store note bodies as Markdown.
+function Store.EncodeEditorText(text)
+    return (text:gsub("[|\\]", "%0%0"))
+end
+
+function Store.DecodeEditorText(text, removed)
+    return (text:gsub("()([|\\])%2", function(position, char)
+        if removed then
+            removed[#removed + 1] = position + 1
+        end
+        return char
+    end))
+end
+
+local function DecodePosition(position, removed)
+    local first, last = 1, #removed + 1
+    while first < last do
+        local middle = math.floor((first + last) / 2)
+        if removed[middle] < position then
+            first = middle + 1
+        else
+            last = middle
+        end
+    end
+    return position - (first - 1)
+end
+
+local function MigrateEditorText(note)
+    local tracked = note.trackedChecklists
+    local removed = type(tracked) == "table" and {}
+    note.body = Store.DecodeEditorText(note.body, removed)
+    if removed and #removed > 0 then
+        -- Tracking anchors are byte positions in the saved note body.
+        for _, anchors in pairs(tracked) do
+            if type(anchors) == "table" then
+                for index, position in ipairs(anchors) do
+                    if type(position) == "number" then
+                        anchors[index] = DecodePosition(position, removed)
+                    end
+                end
+            end
+        end
+    end
+end
+
 local function Trim(text)
     return (text:match("^%s*(.-)%s*$"))
 end
@@ -11,6 +56,7 @@ end
 function Store.Open(data, clock)
     data = type(data) == "table" and data or {}
     data.notes = type(data.notes) == "table" and data.notes or {}
+    local migrateEditorText = tonumber(data.version) == 1
     for id, note in pairs(data.notes) do
         if type(id) ~= "number" or type(note) ~= "table" or type(note.body) ~= "string" then
             data.notes[id] = nil
@@ -19,6 +65,9 @@ function Store.Open(data, clock)
             note.updated = tonumber(note.updated) or 0
             note.deleted = tonumber(note.deleted)
             note.pinned = note.pinned == true
+            if migrateEditorText then
+                MigrateEditorText(note)
+            end
         end
     end
     local nextID = math.max(1, math.floor(tonumber(data.nextID) or 1))
@@ -26,7 +75,7 @@ function Store.Open(data, clock)
         nextID = math.max(nextID, id + 1)
     end
     data.nextID = nextID
-    data.version = 1
+    data.version = 2
     return setmetatable({ data = data, clock = clock, summaries = {} }, Store)
 end
 

@@ -92,7 +92,7 @@ function Notebook:DrawRows()
 end
 
 function Notebook:RefreshList(resetScroll, selectMatch)
-    local query = self.search:GetText() or ""
+    local query = ns.Store.DecodeEditorText(self.search:GetText() or "")
     self.notes = self.store:List(self.inTrash, query)
     Widgets.SizeScroll(self.list, self.listChild, #self.notes * ROW_HEIGHT)
     if resetScroll then
@@ -146,8 +146,9 @@ function Notebook:SyncDetail(focus)
     if writing then
         self.preview:SetBody(nil)
         self.loading = true
-        self.edit:SetText(note.body)
-        self.edit:SetCursorPosition(#note.body)
+        local text = ns.Store.EncodeEditorText(note.body)
+        self.edit:SetText(text)
+        self.edit:SetCursorPosition(#text)
         self.loading = false
         if focus then
             self.edit:SetFocus()
@@ -240,7 +241,7 @@ function Notebook:TrackedTaskChanged(note)
             local cursor = self.edit:GetCursorPosition()
             local scroll = self.editScroll:GetVerticalScroll()
             self.loading = true
-            self.edit:SetText(note.body)
+            self.edit:SetText(ns.Store.EncodeEditorText(note.body))
             self.edit:SetCursorPosition(cursor)
             self.loading = false
             self.editScroll:SetVerticalScroll(math.min(scroll, self.editScroll:GetVerticalScrollRange()))
@@ -322,7 +323,7 @@ local function SetupEditor(self, parent)
         hint:SetShown(body == "")
         scroll:UpdateScrollChildRect()
         if self.note and self.writing and not self.loading then
-            self.store:Write(self.note, body)
+            self.store:Write(self.note, ns.Store.DecodeEditorText(body))
             SetNoteDate(self.modified, self.note)
         end
     end)

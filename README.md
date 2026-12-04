@@ -22,6 +22,17 @@ A small Markdown notebook for **World of Warcraft: Forever 1.60.1** (interface 1
 
 The reader supports CommonMark headings, paragraphs, nested and ordered lists, blockquotes, emphasis, strong emphasis, code spans and blocks, dividers, escapes, entities, links, images, soft and hard breaks, and reference definitions. It also supports pipe tables, checklists, strikethrough, and autolinked web addresses.
 
+To make a table, write a header row and a row of dashes, then add your data. Use `:---`, `:---:`, or `---:` in the delimiter row to align a column left, center, or right.
+
+```markdown
+| Supply | Packed |
+| :--- | ---: |
+| **Bread** | 2 |
+| Torches | 1 |
+```
+
+Use `\|` for a literal pipe inside a cell. Leave a blank line after the table before starting another paragraph.
+
 In **View**, hover over a code block or a `>` blockquote and click the copy icon. Press **Ctrl+C** to copy the selected contents.
 
 Write a checklist in **Edit** mode with `- [ ] Collect herbs` and `- [x] Visit the inn`. Use **View** to click the boxes. Each click updates the Markdown and autosaves with the note. Checkboxes in **Recently Deleted** are read-only.

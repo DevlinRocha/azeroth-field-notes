@@ -324,10 +324,11 @@ local function ReadListItem(lines, index, marker)
     return item, index
 end
 
-local function ReadList(lines, index, first, context, depth)
+local function ReadList(lines, index, first, context, depth, parent, previous)
     local node = { kind = "list", start = first.number, children = {} }
     local marker, trailing = first, 0
     repeat
+        local firstLine = index
         if context.listOffset and (not context.nestedOnly or depth > 0) then
             local start = Leading(lines[index])
             if lines.offsets[index] + start - 1 == context.listOffset then
@@ -336,7 +337,29 @@ local function ReadList(lines, index, first, context, depth)
         end
         local item
         item, index = ReadListItem(lines, index, marker)
-        local children, separated = ParseBlocks(item, context, depth + 1)
+        trailing = 0
+        for i = #item, 2, -1 do
+            if not Blank(item[i]) then
+                break
+            end
+            trailing = trailing + 1
+        end
+        local source
+        if context.listEdit then
+            local lastLine = #item - trailing
+            local offset = lines.offsets[firstLine] + Leading(lines[firstLine]) - 1
+            local ending = item.offsets[lastLine] + #item[lastLine] - 1
+            source = { offset = offset, ending = ending, marker = marker, parent = parent, previous = previous }
+            local edit = context.listEdit
+            if offset <= edit.lineEnd and ending >= edit.lineStart then
+                local prefix = edit.text:sub(1, offset - 1):match("[^\r\n]*$")
+                if prefix:match("^[ \t>]*$") then
+                    edit.item = source
+                end
+            end
+            previous = source
+        end
+        local children, separated = ParseBlocks(item, context, depth + 1, source)
         local entry = { kind = "item", children = children }
         local firstChild = children[1]
         if context.gfm and firstChild and firstChild.offset then
@@ -356,16 +379,9 @@ local function ReadList(lines, index, first, context, depth)
             marker = nil
         end
         local hasNextItem = marker and marker.delimiter == first.delimiter
-        trailing = 0
-        for i = #item, 2, -1 do
-            if not Blank(item[i]) then
-                break
-            end
-            trailing = trailing + 1
-        end
         node.loose = node.loose or separated or (hasNextItem and trailing > 0)
     until not hasNextItem
-    return node, index - trailing
+    return node, index - trailing, previous
 end
 
 local function ReadTable(lines, index, header, alignment)
@@ -453,12 +469,13 @@ local function ReadParagraph(lines, index, context)
     return { kind = "paragraph", raw = table.concat(paragraph, "\n"), offset = offset }, index
 end
 
-ParseBlocks = function(lines, context, depth)
+ParseBlocks = function(lines, context, depth, parent)
     local nodes = {}
     if depth > 24 then
         return { { kind = "paragraph", raw = table.concat(lines, "\n") } }
     end
     local index, separated, pendingBlank = 1, false, false
+    local previous
     while index <= #lines do
         local line = lines[index]
         local start, indent = Leading(line)
@@ -484,10 +501,11 @@ ParseBlocks = function(lines, context, depth)
             elseif Quote(text) ~= nil then
                 node, index = ReadQuote(lines, index, context, depth)
             elseif list then
-                node, index = ReadList(lines, index, list, context, depth)
+                node, index, previous = ReadList(lines, index, list, context, depth, parent, previous)
             elseif htmlClose then
                 node, index = ReadHTML(lines, index, htmlClose, ignoreCase)
             elseif afterDefinition then
+                previous = nil
                 separated = separated or pendingBlank
                 index = afterDefinition
             else
@@ -495,6 +513,9 @@ ParseBlocks = function(lines, context, depth)
             end
         end
         if node then
+            if node.kind ~= "list" then
+                previous = nil
+            end
             separated = separated or pendingBlank
             pendingBlank = false
             nodes[#nodes + 1] = node
@@ -602,6 +623,145 @@ function Markdown.ContinueList(text, cursor, nested)
         prefix = number .. prefix
     end
     return indent .. prefix .. (task and " [ ] " or " ")
+end
+
+local function FindEditorListItem(text, lineStart, lineEnd)
+    local edit = { text = text, lineStart = lineStart, lineEnd = lineEnd }
+    ParseBlocks(SplitLines(text), { references = {}, gfm = true, listEdit = edit }, 0)
+    return edit.item
+end
+
+local function FindDraftListItem(text, lineStart, lineEnd)
+    -- An empty nested marker can be parsed as its parent's continuation until it has text.
+    local stub = " item"
+    local filled = text:sub(1, lineEnd) .. stub .. text:sub(lineEnd + 1)
+    local item = FindEditorListItem(filled, lineStart, lineEnd + #stub)
+    if item and item.parent and item.offset >= lineStart then
+        item.ending = item.ending - #stub
+        item.marker.content = ""
+        return item
+    end
+end
+
+local function EditorLineStart(text, cursor)
+    return (text:sub(1, cursor):match(".*()[\r\n]") or 0) + 1
+end
+
+local function AfterQuotes(line, count)
+    local start = 1
+    for _ = 1, count do
+        start = line:match("^[ \t]*>[ \t]?()", start)
+        if not start then
+            return
+        end
+    end
+    return start
+end
+
+function Markdown.ChangeListIndent(text, cursor, outdent)
+    local cursorLine = EditorLineStart(text, cursor)
+    local lineEnd = (text:find("[\r\n]", cursor + 1) or #text + 1) - 1
+    local item = FindEditorListItem(text, cursorLine, lineEnd)
+    if item and item.offset < cursorLine then
+        local line = text:sub(cursorLine, lineEnd)
+        local markerStart = line:match("^[ \t>]+()")
+        local marker = markerStart and ListMarker(line:sub(markerStart), 0)
+        if marker and Blank(marker.content) then
+            item = FindDraftListItem(text, cursorLine, lineEnd) or item
+        end
+    end
+    if not item then
+        return
+    end
+
+    local first = EditorLineStart(text, item.offset - 1)
+    local prefix = text:sub(first, item.offset - 1)
+    local _, quotes = prefix:gsub(">", "")
+    local indentStart = AfterQuotes(prefix, quotes)
+    local _, indent = Leading(prefix:sub(indentStart))
+    local amount = 0
+    if outdent and item.parent then
+        local parentFirst = EditorLineStart(text, item.parent.offset - 1)
+        local parentPrefix = text:sub(parentFirst, item.parent.offset - 1)
+        local parentStart = AfterQuotes(parentPrefix, quotes)
+        if parentStart then
+            local columns = parentPrefix:sub(parentStart):gsub("[^ \t]", " ")
+            local _, parentIndent = Leading(columns)
+            amount = parentIndent - indent
+        end
+    elseif not outdent and item.previous then
+        amount = item.previous.marker.column - item.marker.indent
+    end
+    if amount == 0 then
+        return text, cursor
+    end
+
+    local markerWidth = item.marker.column - item.marker.indent
+    local function MoveItem(digits, widthChange)
+        local movedCursor = cursor
+        local moved = text:sub(first, item.ending):gsub("()([^\r\n]+)", function(offset, line)
+            local start = AfterQuotes(line, quotes)
+            if not start or Blank(line:sub(start)) then
+                return line
+            end
+            local content, width = Leading(line:sub(start))
+            local body = line:sub(start + content - 1)
+            local position = first + offset - 1
+            local newWidth = math.max(0, width + amount)
+            if digits then
+                if offset == 1 then
+                    body = "1" .. body:sub(digits + 1)
+                    local beforeNumber = position + start + content - 3
+                    local digitsBeforeCursor = math.min(digits, cursor - beforeNumber)
+                    movedCursor = movedCursor - math.max(0, digitsBeforeCursor - 1)
+                elseif width >= indent + markerWidth then
+                    newWidth = newWidth + widthChange
+                end
+            end
+            local padding = newWidth > 0 and line:sub(start - 1, start - 1) == ">" and " " or ""
+            local delta = #padding + newWidth - (content - 1)
+            if position < cursorLine then
+                movedCursor = movedCursor + delta
+            elseif position == cursorLine then
+                local prefixEnd = position + start - 2
+                if cursor >= prefixEnd then
+                    movedCursor = movedCursor + math.max(prefixEnd - cursor, delta)
+                end
+            end
+            return line:sub(1, start - 1) .. padding .. string.rep(" ", newWidth) .. body
+        end)
+        return text:sub(1, first - 1) .. moved .. text:sub(item.ending + 1), movedCursor
+    end
+
+    local edited, movedCursor = MoveItem()
+    if outdent then
+        return edited, movedCursor
+    end
+
+    local function IsNested(body)
+        local ending = (body:find("[\r\n]", first) or #body + 1) - 1
+        local nested = FindEditorListItem(body, first, ending)
+        if (not nested or nested.offset < first) and Blank(item.marker.content) then
+            nested = FindDraftListItem(body, first, ending)
+        end
+        return nested and nested.offset >= first and nested.parent and nested.parent.offset == item.previous.offset
+    end
+
+    if IsNested(edited) then
+        return edited, movedCursor
+    end
+    if item.marker.number and item.marker.number ~= 1 then
+        -- An ordered list must start at 1 to interrupt its parent's paragraph.
+        local digits = #text:match("^%d+", item.offset)
+        local ending = (text:find("[\r\n]", item.offset) or #text + 1) - 1
+        local marker = ListMarker("1" .. text:sub(item.offset + digits, ending), 0)
+        edited, movedCursor = MoveItem(digits, marker.column - markerWidth)
+        if IsNested(edited) then
+            return edited, movedCursor
+        end
+    end
+    -- A preceding block such as an unclosed code fence can absorb the indented line.
+    return text, cursor
 end
 
 function Markdown.ToggleTask(text, offset)

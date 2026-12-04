@@ -310,7 +310,16 @@ local function SetupEditor(self, parent)
     hint:SetPoint("TOPLEFT", 9, -6)
     hint:SetText("Write in Markdown. Shift-click an item to link it.")
     edit:SetScript("OnEscapePressed", function(box) box:ClearFocus() end)
-    edit:SetScript("OnTabPressed", function(box) box:Insert("    ") end)
+    edit:SetScript("OnTabPressed", function(box)
+        local text = box:GetText() or ""
+        local edited, cursor = ns.Markdown.ChangeListIndent(text, box:GetCursorPosition(), IsShiftKeyDown())
+        if not edited then
+            box:Insert("    ")
+        elseif edited ~= text then
+            box:SetText(edited)
+            box:SetCursorPosition(cursor)
+        end
+    end)
     edit:SetScript("OnCursorChanged", function(_, _, y, _, height)
         local offset, window = scroll:GetVerticalScroll(), scroll:GetHeight()
         local top = math.max(0, -y)

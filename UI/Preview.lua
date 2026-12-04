@@ -100,10 +100,8 @@ local function Runs(nodes, style, out)
                 runStyle.code = true
             end
             out[#out + 1] = { text = Inline.Text(node), style = runStyle }
-        elseif kind == "break" then
+        elseif kind == "break" or kind == "softbreak" then
             out[#out + 1] = { lineBreak = true }
-        elseif kind == "softbreak" then
-            out[#out + 1] = { text = " ", style = style }
         elseif kind == "image" then
             local alt = Inline.Plain(node.children)
             local source = ImageSource(node.url)

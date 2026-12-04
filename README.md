@@ -16,6 +16,7 @@ A small Markdown notebook for **World of Warcraft: Forever 1.60.1** (interface 1
 - **New Note** opens a blank editor. The first content line supplies the note's title.
 - **Edit** shows the Markdown with item links displayed as compact blue names. **View** displays the formatted note. Edits autosave through the game's regular save cycle on logout or UI reload.
 - To link an item, place the cursor in the note editor and **Shift-click** the item in your bags, on your character, or in chat. You can also type an exact item name like `[Runecloth]`. **View** links the name when WoW has that item in its local cache. Hover for the tooltip or click to keep the details open.
+- Press **Enter** at the end of a list item to add another at the same level, or **Shift+Enter** to add a nested item. On an empty item, either key clears the marker and leaves the cursor on that line. In ordinary text, both keys insert a line break that stays visible in **View**.
 - Search matches text anywhere in a note. **Pin** keeps a note at the top. **Trash** moves it to **Recently Deleted**, where it can be restored or permanently deleted.
 - Drag the title bar to move the window. Drag the lower-right corner to resize it.
 

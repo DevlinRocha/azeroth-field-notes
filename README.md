@@ -14,7 +14,8 @@ A small Markdown notebook for **World of Warcraft: Forever 1.60.1** (interface 1
 
 - New installations start with **Elwynn Field Journal**, an editable note that shows what Markdown can do.
 - **New Note** opens a blank editor. The first content line supplies the note's title.
-- **Edit** shows the original Markdown. **View** displays the formatted note. Edits autosave through the game's regular save cycle on logout or UI reload.
+- **Edit** shows the Markdown with item links displayed as compact blue names. **View** displays the formatted note. Edits autosave through the game's regular save cycle on logout or UI reload.
+- To link an item, place the cursor in the note editor and **Shift-click** the item in your bags, on your character, or in chat. You can also type an exact item name like `[Runecloth]`. **View** links the name when WoW has that item in its local cache. Hover for the tooltip or click to keep the details open.
 - Press **Enter** at the end of a list item to add another at the same level, or **Shift+Enter** to add a nested item. On an empty item, either key clears the marker and leaves the cursor on that line. In ordinary text, both keys insert a line break that stays visible in **View**.
 - Search matches text anywhere in a note. **Pin** keeps a note at the top. **Trash** moves it to **Recently Deleted**, where it can be restored or permanently deleted.
 - Drag the title bar to move the window. Drag the lower-right corner to resize it.
@@ -40,7 +41,7 @@ Write a checklist in **Edit** mode with `- [ ] Collect herbs` and `- [x] Visit t
 
 Click **Track** above a checklist in **View** to pin it under **Field Notes** in the native Objectives tracker. Click the checkbox beside a task to check or uncheck it. Hover over the checkbox to see what clicking will do. The change saves to the note's Markdown and updates its progress. Click the tracked title to open the checklist, or click **Untrack** in the note to remove it from Objectives. Tracked checklists are saved with the note and are hidden while it is in **Recently Deleted**.
 
-WoW renders images from installed game files, such as `![Compass](Interface/Icons/INV_Misc_QuestionMark)` or `![Compass](fileid:134400)`. Web images display their alternate text with a copyable URL. Click a link to select its destination for copying. The reader displays raw HTML literally.
+WoW renders images from installed game files, such as `![Compass](Interface/Icons/INV_Misc_QuestionMark)` or `![Compass](fileid:134400)`. Web images display their alternate text with a copyable URL. Click a web link to select its destination for copying. You can also write an item link with its item ID, such as `[Hearthstone](item:6948)`. The reader displays raw HTML literally.
 
 ## Source
 
@@ -52,6 +53,7 @@ WoW renders images from installed game files, such as `![Compass](Interface/Icon
 | `Markdown/HTML.lua`, `Unicode.lua`, `UnicodeData.lua`, and `Entities.lua` | HTML boundaries, Unicode classification and case folding, and named entity lookup |
 | `UI/Notebook.lua` | Window, editor, search, selection, and note commands |
 | `UI/Preview.lua` and `UI/Widgets.lua` | Reader layout, recycled render widgets, and shared WoW controls |
+| `UI/ItemLinks.lua` | Compact editor links and item name lookup |
 | `Markdown/Checklists.lua`, `Tracking.lua`, and `UI/ObjectiveTracker.*` | Checklist groups, persistent tracking, and the native Objectives module |
 
 The addon uses no addon libraries and allocates its window only when opened. The editor writes directly to storage and the reader lays out Markdown when shown or resized. The list and reader reuse widgets as the viewport scrolls.

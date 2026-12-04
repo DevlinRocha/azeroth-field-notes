@@ -1,6 +1,6 @@
 local addonName, ns = ...
 
-local Widgets, Inline = ns.Widgets, ns.Inline
+local Widgets, Inline, ItemLinks = ns.Widgets, ns.Inline, ns.ItemLinks
 local Preview = {}
 Preview.__index = Preview
 ns.Preview = Preview
@@ -84,7 +84,16 @@ end
 local function Runs(nodes, style, out)
     for _, node in ipairs(nodes) do
         local kind = node.kind
-        if kind == "text" or kind == "code" or kind == "literal" then
+        if kind == "itemName" then
+            local url, name = ItemLinks.Lookup(node.name)
+            local runStyle = style
+            if url then
+                runStyle = Copy(style)
+                runStyle.url = url
+                runStyle.itemHyperlink = ItemLinks.Hyperlink(url, name)
+            end
+            out[#out + 1] = { text = name or node.text, style = runStyle }
+        elseif kind == "text" or kind == "code" or kind == "literal" then
             local runStyle = style
             if kind == "code" then
                 runStyle = Copy(style)
@@ -97,7 +106,7 @@ local function Runs(nodes, style, out)
             local alt = Inline.Plain(node.children)
             local source = ImageSource(node.url)
             if source then
-                out[#out + 1] = { image = source, alt = alt, url = style.url }
+                out[#out + 1] = { image = source, alt = alt, style = style }
             else
                 local imageStyle = Copy(style)
                 imageStyle.url = style.url or (node.url ~= "" and node.url or nil)
@@ -108,6 +117,9 @@ local function Runs(nodes, style, out)
             if kind == "link" then
                 childStyle.url = node.url
                 childStyle.title = node.title
+                if ItemLinks.IsTarget(node.url) then
+                    childStyle.itemHyperlink = ItemLinks.Hyperlink(node.url, Inline.Plain(node.children))
+                end
             else
                 childStyle[kind] = true
             end
@@ -180,7 +192,7 @@ function Layout:Flow(runs, x, y, width, base, alignment, preserveSpaces)
             local size = math.min(64, width)
             self.records[#self.records + 1] = {
                 kind = "image", x = x, y = y + 2, width = size, height = size, texture = run.image,
-                alt = run.alt, style = { url = run.url },
+                alt = run.alt, style = run.style,
             }
             y = y + size + 6
         else
@@ -408,6 +420,12 @@ function Preview:UpdateCopyButton()
     button:Hide()
 end
 
+local function HideTooltip(item)
+    if GameTooltip:IsOwned(item) then
+        GameTooltip:Hide()
+    end
+end
+
 local function MakeItem(parent, kind, preview)
     if kind == "rect" then
         return parent:CreateTexture(nil, "BACKGROUND")
@@ -441,20 +459,26 @@ local function MakeItem(parent, kind, preview)
     if item.icon then
         item.icon:SetAllPoints()
     end
-    item:SetScript("OnClick", function(self)
-        if self.url then
+    item:SetScript("OnClick", function(self, button)
+        if self.itemHyperlink then
+            SetItemRef(self.url, self.itemHyperlink, button, self)
+        elseif self.url then
             preview.openLink(self.url)
         end
     end)
     item:SetScript("OnEnter", function(self)
         local text = self.hint or self.url
-        if text and text ~= "" then
+        if self.itemHyperlink then
+            GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
+            GameTooltip:SetHyperlink(self.itemHyperlink)
+        elseif text and text ~= "" then
             GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
             GameTooltip:AddLine(Widgets.Literal(text), 1, 1, 1, true)
             GameTooltip:Show()
         end
     end)
-    item:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    item:SetScript("OnLeave", HideTooltip)
+    item:SetScript("OnHide", HideTooltip)
     return item
 end
 
@@ -474,6 +498,7 @@ local function Paint(item, record, parent, tasksEditable)
     else
         local style = record.style
         item.url = style.url
+        item.itemHyperlink = style.itemHyperlink
         item.hint = style.title or record.alt
         item:EnableMouse(item.url ~= nil or (item.hint ~= nil and item.hint ~= ""))
         item.line:Hide()
@@ -504,9 +529,6 @@ end
 
 function Preview:Release(index, item)
     local kind = self.records[index].kind
-    if kind ~= "rect" and GameTooltip:IsOwned(item) then
-        GameTooltip:Hide()
-    end
     item:Hide()
     if kind == "task" then
         item.task = nil

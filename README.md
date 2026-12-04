@@ -15,6 +15,7 @@ A small Markdown notebook for **World of Warcraft: Forever 1.60.1** (interface 1
 - New installations start with **Elwynn Field Journal**, an editable note that shows what Markdown can do.
 - **New Note** opens a blank editor. The first content line supplies the note's title.
 - **Edit** shows the original Markdown. **View** displays the formatted note. Edits autosave through the game's regular save cycle on logout or UI reload.
+- To link an item, place the cursor in the note editor and **Shift-click** the item in your bags, on your character, or in chat. In **View**, hover over the link for the item tooltip, or click it to keep the item details open.
 - Search matches text anywhere in a note. **Pin** keeps a note at the top. **Trash** moves it to **Recently Deleted**, where it can be restored or permanently deleted.
 - Drag the title bar to move the window. Drag the lower-right corner to resize it.
 
@@ -39,7 +40,7 @@ Write a checklist in **Edit** mode with `- [ ] Collect herbs` and `- [x] Visit t
 
 Click **Track** above a checklist in **View** to pin it under **Field Notes** in the native Objectives tracker. Click the checkbox beside a task to check or uncheck it. Hover over the checkbox to see what clicking will do. The change saves to the note's Markdown and updates its progress. Click the tracked title to open the checklist, or click **Untrack** in the note to remove it from Objectives. Tracked checklists are saved with the note and are hidden while it is in **Recently Deleted**.
 
-WoW renders images from installed game files, such as `![Compass](Interface/Icons/INV_Misc_QuestionMark)` or `![Compass](fileid:134400)`. Web images display their alternate text with a copyable URL. Click a link to select its destination for copying. The reader displays raw HTML literally.
+WoW renders images from installed game files, such as `![Compass](Interface/Icons/INV_Misc_QuestionMark)` or `![Compass](fileid:134400)`. Web images display their alternate text with a copyable URL. Click a web link to select its destination for copying. You can also write an item link with its item ID, such as `[Hearthstone](item:6948)`. The reader displays raw HTML literally.
 
 ## Source
 

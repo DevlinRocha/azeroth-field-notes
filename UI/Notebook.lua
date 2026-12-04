@@ -308,7 +308,7 @@ local function SetupEditor(self, parent)
     end)
     local hint = Widgets.Label(edit, "GameFontDisable")
     hint:SetPoint("TOPLEFT", 9, -6)
-    hint:SetText("Write a note in Markdown…")
+    hint:SetText("Write in Markdown. Shift-click an item to link it.")
     edit:SetScript("OnEscapePressed", function(box) box:ClearFocus() end)
     edit:SetScript("OnTabPressed", function(box) box:Insert("    ") end)
     edit:SetScript("OnCursorChanged", function(_, _, y, _, height)
@@ -328,6 +328,27 @@ local function SetupEditor(self, parent)
         end
     end)
     self.editScroll, self.edit = scroll, edit
+    hooksecurefunc(ChatFrameUtil, "InsertLink", function(link)
+        if not self.writing or not self.note or self.note.deleted or not edit:IsVisible() or not edit:HasFocus()
+            or not IsModifiedClick("CHATLINK") or ChatFrameUtil.GetActiveWindow() then
+            return
+        end
+        local markdown = Widgets.ItemLinkMarkdown(link)
+        if markdown then
+            edit:Insert(ns.Store.EncodeEditorText(markdown))
+
+            -- The chat hook does not consume the click, so a bag or vendor can also open the stack split popup.
+            local split = StackSplitFrame
+            if split and not split:IsShown() and IsModifiedClick("SPLITSTACK") then
+                local clicked = GetMouseFoci()[1]
+                C_Timer.After(0, function()
+                    if clicked and split:IsShown() and select(2, split:GetPoint(1)) == clicked then
+                        split:Hide()
+                    end
+                end)
+            end
+        end
+    end)
 end
 
 local function SetupList(self, parent)

@@ -7,6 +7,26 @@ function Widgets.Literal(text)
     return (text:gsub("|", "||"))
 end
 
+function Widgets.IsItemLink(url)
+    -- Crafted item links can include a Player-... GUID after the numeric item ID.
+    return url and (url:match("^item:[1-9]%d*$") or url:match("^item:[1-9]%d*:[%w:%-]*$")) ~= nil
+end
+
+function Widgets.ItemLinkMarkdown(link)
+    if type(link) ~= "string" or (issecretvalue and issecretvalue(link)) then
+        return
+    end
+    local url, label = link:match("|H([^|\r\n]+)|h([^\r\n]-)|h")
+    if Widgets.IsItemLink(url) then
+        -- Item links can include inline quality icons alongside the name.
+        label = label:gsub("|A[^|]*|a", ""):gsub("|T[^|]*|t", "")
+        local name = label:match("^%s*%[(.+)%]%s*$")
+        if name then
+            return ("[%s](%s)"):format(name:gsub("([\\%[%]*_`~&<|])", "\\%1"), url)
+        end
+    end
+end
+
 function Widgets.Label(parent, font)
     local label = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlight")
     label:SetJustifyH("LEFT")

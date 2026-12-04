@@ -133,21 +133,27 @@ end
 
 function Layout:Flow(runs, x, y, width, base, alignment, preserveSpaces)
     local row, advance, pending = {}, 0, 0
+    local parts = {}
     local lineHeight = base.size + 6
     local function Flush()
+        -- A word wider than the available line fits on its own at a smaller scale.
+        local scale = advance > width and width / advance or 1
+        local remaining = math.max(0, width - advance * scale)
         local offset = 0
         if alignment == "CENTER" then
-            offset = math.max(0, (width - advance) / 2)
+            offset = remaining / 2
         elseif alignment == "RIGHT" then
-            offset = math.max(0, width - advance)
+            offset = remaining
         end
         for _, record in ipairs(row) do
-            record.x = record.x + x + offset
+            record.x = record.x * scale + x + offset
             record.y = y
+            record.width = record.width * scale
             record.height = lineHeight
+            record.scale = scale
             self.records[#self.records + 1] = record
             if record.style.code then
-                self:Rect(record.x - 1, y - 1, record.width + 2, lineHeight, CODE_BG)
+                self:Rect(record.x - 1, y - 1, record.width + 2, lineHeight * scale, CODE_BG)
             end
         end
         y = y + lineHeight
@@ -163,32 +169,36 @@ function Layout:Flow(runs, x, y, width, base, alignment, preserveSpaces)
         end
         advance = advance + measured
     end
-    local function Word(word, style)
+    local function PutWord()
+        local first = parts[1]
+        if not first then
+            return
+        end
+        local measured = 0
+        for _, part in ipairs(parts) do
+            part.width = self:Measure(part.text, part.style)
+            measured = measured + part.width
+        end
         local gap = pending
-        local measured = self:Measure(word, style)
+        local style = first.style
         local space = gap > 0 and (self:Measure("M M", style) - self:Measure("MM", style)) * gap or 0
-        if advance > 0 and advance + space + measured > width then
+        if #row > 0 and advance + space + measured > width then
             Flush()
             space, gap = 0, 0
         end
-        if measured <= width then
-            advance = advance + space
-            Put(word, style, measured, gap)
-        else
-            for char in word:gmatch(".[\128-\191]*") do
-                local charWidth = self:Measure(char, style)
-                if advance > 0 and advance + charWidth > width then
-                    Flush()
-                end
-                Put(char, style, charWidth, 0)
-            end
+        advance = advance + space
+        for _, part in ipairs(parts) do
+            Put(part.text, part.style, part.width, gap)
+            gap = 0
         end
-        pending = 0
+        parts, pending = {}, 0
     end
     for _, run in ipairs(runs) do
         if run.lineBreak then
+            PutWord()
             Flush()
         elseif run.image then
+            PutWord()
             if #row > 0 then
                 Flush()
             end
@@ -207,16 +217,26 @@ function Layout:Flow(runs, x, y, width, base, alignment, preserveSpaces)
                 style.font = self.italic
             end
             local value = run.text:gsub("\t", preserveSpaces and "    " or " ")
-            for spaces, word in value:gmatch("( *)([^ ]*)") do
-                if #spaces > 0 and (preserveSpaces or advance > 0) then
-                    pending = preserveSpaces and pending + #spaces or 1
+            for spaces, text in value:gmatch("( *)([^ ]*)") do
+                if #spaces > 0 then
+                    PutWord()
+                    if preserveSpaces or #row > 0 then
+                        pending = preserveSpaces and pending + #spaces or 1
+                    end
                 end
-                if word ~= "" then
-                    Word(word, style)
+                -- Markdown can change styles in the middle of a word.
+                if text ~= "" then
+                    local last = parts[#parts]
+                    if last and last.style == style then
+                        last.text = last.text .. text
+                    else
+                        parts[#parts + 1] = { text = text, style = style }
+                    end
                 end
             end
         end
     end
+    PutWord()
     if #row > 0 or preserveSpaces then
         Flush()
     end
@@ -528,12 +548,15 @@ local function Paint(item, record, parent, tasksEditable)
             local color = (item.url and LINK) or (style.strong and GOLD) or (style.em and AMBER)
                 or (style.code and CODE_TEXT) or PAPER
             ApplyFont(item.label, style)
+            item.label:SetSmoothScaling(record.scale < 1)
+            item.label:SetTextScale(record.scale)
             item.label:SetTextColor(unpack(color))
             item.label:SetText(Widgets.Literal(record.text))
             item.label:Show()
             if style.strike or item.url then
                 item.line:ClearAllPoints()
-                item.line:SetPoint("TOPLEFT", item, "TOPLEFT", 0, -(style.strike and style.size / 2 or style.size + 1))
+                local lineOffset = style.strike and style.size / 2 or style.size + 1
+                item.line:SetPoint("TOPLEFT", item, "TOPLEFT", 0, -lineOffset * record.scale)
                 item.line:SetSize(math.max(1, record.width), 1)
                 item.line:SetColorTexture(color[1], color[2], color[3], 0.85)
                 item.line:Show()

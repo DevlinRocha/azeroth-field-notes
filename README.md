@@ -16,6 +16,7 @@ A small Markdown notebook for **World of Warcraft: Forever 1.60.1** (interface 1
 - **New Note** opens a blank editor. The first content line supplies the note's title.
 - **Edit** shows the original Markdown. **View** displays the formatted note. Edits autosave through the game's regular save cycle on logout or UI reload.
 - Press **Enter** at the end of a list item to add another at the same level, or **Shift+Enter** to add a nested item. On an empty item, either key clears the marker and leaves the cursor on that line. In ordinary text, both keys insert a line break that stays visible in **View**.
+- Press **Tab** anywhere in a list item to nest it under the preceding item. Press **Shift+Tab** to move a nested item up one level. Continuation lines and nested items move with it.
 - Search matches text anywhere in a note. **Pin** keeps a note at the top. **Trash** moves it to **Recently Deleted**, where it can be restored or permanently deleted.
 - Drag the title bar to move the window. Drag the lower-right corner to resize it.
 

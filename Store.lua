@@ -2,6 +2,7 @@ local _, ns = ...
 
 local Store = {}
 Store.__index = Store
+Store.UNFILED = 0
 ns.Store = Store
 
 -- EditBox uses doubled pipes and backslashes. Store note bodies as Markdown.
@@ -53,8 +54,43 @@ local function Trim(text)
     return (text:match("^%s*(.-)%s*$"))
 end
 
+local function InFolder(folders, folderID, ancestorID)
+    local seen = {}
+    while folderID and not seen[folderID] do
+        if folderID == ancestorID then
+            return true
+        end
+        seen[folderID] = true
+        local folder = folders[folderID]
+        folderID = folder and folder.parentID
+    end
+    return false
+end
+
+local function LoadFolders(data)
+    local folders = type(data.folders) == "table" and data.folders or {}
+    local nextID = math.max(1, math.floor(tonumber(data.nextFolderID) or 1))
+    for id, folder in pairs(folders) do
+        if type(id) ~= "number" or id < 1 or id % 1 ~= 0 or type(folder) ~= "table"
+            or type(folder.name) ~= "string" or not folder.name:find("%S") then
+            folders[id] = nil
+        else
+            folder.id = id
+            nextID = math.max(nextID, id + 1)
+        end
+    end
+    for id, folder in pairs(folders) do
+        if not folders[folder.parentID] or InFolder(folders, folder.parentID, id) then
+            folder.parentID = nil
+        end
+    end
+    data.folders, data.nextFolderID = folders, nextID
+end
+
 function Store.Open(data, clock)
     data = type(data) == "table" and data or {}
+    LoadFolders(data)
+    data.collapsedFolders = type(data.collapsedFolders) == "table" and data.collapsedFolders or {}
     data.notes = type(data.notes) == "table" and data.notes or {}
     local migrateEditorText = tonumber(data.version) == 1
     for id, note in pairs(data.notes) do
@@ -65,6 +101,9 @@ function Store.Open(data, clock)
             note.updated = tonumber(note.updated) or 0
             note.deleted = tonumber(note.deleted)
             note.pinned = note.pinned == true
+            if not data.folders[note.folderID] then
+                note.folderID = nil
+            end
             if migrateEditorText then
                 MigrateEditorText(note)
             end
@@ -75,7 +114,7 @@ function Store.Open(data, clock)
         nextID = math.max(nextID, id + 1)
     end
     data.nextID = nextID
-    data.version = 2
+    data.version = 3
     return setmetatable({ data = data, clock = clock, summaries = {} }, Store)
 end
 
@@ -83,12 +122,128 @@ function Store:Get(id)
     return id and self.data.notes[id]
 end
 
-function Store:Create()
+function Store:Create(folderID)
     local id = self.data.nextID
-    local note = { id = id, body = "", updated = self.clock(), pinned = false }
+    local note = { id = id, body = "", updated = self.clock(), pinned = false, folderID = self:GetFolder(folderID) and folderID }
     self.data.nextID = id + 1
     self.data.notes[id] = note
     return note
+end
+
+function Store:GetFolder(id)
+    return id and self.data.folders[id]
+end
+
+function Store:FolderTree()
+    local children, names = {}, {}
+    for id, folder in pairs(self.data.folders) do
+        local parent = folder.parentID or Store.UNFILED
+        children[parent] = children[parent] or {}
+        table.insert(children[parent], folder)
+        names[id] = ns.Unicode.Fold(folder.name)
+    end
+    for _, siblings in pairs(children) do
+        table.sort(siblings, function(a, b)
+            if names[a.id] == names[b.id] then
+                return a.id < b.id
+            end
+            return names[a.id] < names[b.id]
+        end)
+    end
+    return children
+end
+
+function Store:FolderPath(id)
+    local names = {}
+    local folder = self:GetFolder(id)
+    while folder do
+        table.insert(names, 1, folder.name)
+        folder = self:GetFolder(folder.parentID)
+    end
+    return #names > 0 and table.concat(names, " › ") or "Unfiled"
+end
+
+local function NameInUse(store, name, parentID, except)
+    local folded = ns.Unicode.Fold(name)
+    for _, folder in pairs(store.data.folders) do
+        if folder ~= except and folder.parentID == parentID and ns.Unicode.Fold(folder.name) == folded then
+            return true
+        end
+    end
+    return false
+end
+
+function Store:SaveFolder(name, parentID, folder)
+    if folder then
+        if self:GetFolder(folder.id) ~= folder then
+            return nil, "This folder is no longer available."
+        end
+        parentID = folder.parentID
+    elseif parentID and not self:GetFolder(parentID) then
+        return nil, "The parent folder is no longer available."
+    end
+    name = Trim(name)
+    if name == "" or name:find("%c") then
+        return nil, "Enter a folder name."
+    end
+    if NameInUse(self, name, parentID, folder) then
+        return nil, "That name is already in use at this level."
+    end
+    if not folder then
+        local id = self.data.nextFolderID
+        folder = { id = id, parentID = parentID }
+        self.data.nextFolderID = id + 1
+        self.data.folders[id] = folder
+    end
+    folder.name = name
+    return folder
+end
+
+function Store:CanMoveFolder(folder, parentID)
+    return self:GetFolder(folder.id) == folder and parentID ~= folder.parentID
+        and (not parentID or self:GetFolder(parentID) ~= nil)
+        and not InFolder(self.data.folders, parentID, folder.id)
+        and not NameInUse(self, folder.name, parentID, folder)
+end
+
+function Store:MoveFolder(folder, parentID)
+    if self:CanMoveFolder(folder, parentID) then
+        folder.parentID = parentID
+        return true
+    end
+end
+
+function Store:MoveNote(note, folderID)
+    if self:Get(note.id) == note and not note.deleted and note.folderID ~= folderID
+        and (not folderID or self:GetFolder(folderID)) then
+        note.folderID = folderID
+        return true
+    end
+end
+
+function Store:DeleteFolder(folder)
+    if self:GetFolder(folder.id) ~= folder then
+        return
+    end
+    local removed = {}
+    for id in pairs(self.data.folders) do
+        if InFolder(self.data.folders, id, folder.id) then
+            removed[id] = true
+        end
+    end
+    for id in pairs(removed) do
+        self.data.folders[id] = nil
+        self.data.collapsedFolders[id] = nil
+    end
+    for _, note in pairs(self.data.notes) do
+        if removed[note.folderID] then
+            note.folderID = nil
+            if not note.deleted then
+                self:Trash(note)
+            end
+        end
+    end
+    return true
 end
 
 function Store:Write(note, body)
@@ -173,12 +328,12 @@ local function RecentFirst(a, b)
     return a.id > b.id
 end
 
-function Store:List(inTrash, query)
+function Store:List(inTrash, query, folderID)
     local Fold = ns.Unicode.Fold
     query = Fold(Trim(query))
     local results = {}
     for _, note in pairs(self.data.notes) do
-        if (note.deleted ~= nil) == inTrash then
+        if (note.deleted ~= nil) == inTrash and (not folderID or (note.folderID or Store.UNFILED) == folderID) then
             local matches = query == "" or Fold(note.body):find(query, 1, true)
             if not matches then
                 local title = self:Summary(note)

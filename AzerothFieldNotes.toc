@@ -21,5 +21,6 @@ UI\QuoteShare.lua
 UI\ObjectiveTracker.xml
 UI\ObjectiveTracker.lua
 UI\Preview.lua
+UI\Folders.lua
 UI\Notebook.lua
 Addon.lua

@@ -28,6 +28,17 @@ function Widgets.Button(parent, label, width, action)
     return button
 end
 
+function Widgets.Column(parent, width, opacity)
+    local frame = CreateFrame("Frame", nil, parent)
+    frame:SetWidth(width)
+    Widgets.Swatch(frame, "BACKGROUND", 0.10, 0.08, 0.05, opacity):SetAllPoints()
+    local divider = Widgets.Swatch(frame, "BORDER", 0.45, 0.33, 0.21, 0.83)
+    divider:SetPoint("TOPRIGHT")
+    divider:SetPoint("BOTTOMRIGHT")
+    divider:SetWidth(1)
+    return frame
+end
+
 function Widgets.Scroll(parent, name, childType)
     local scroll = CreateFrame("ScrollFrame", "AzerothFieldNotes" .. name, parent, "UIPanelScrollFrameTemplate")
     local child = CreateFrame(childType or "Frame", nil, scroll)
@@ -69,13 +80,23 @@ local function MakeDialog(parent)
     edit:SetPoint("TOPLEFT", prompt, "BOTTOMLEFT", 6, -7)
     edit:SetPoint("TOPRIGHT", prompt, "BOTTOMRIGHT", 0, -7)
     edit:SetScript("OnEscapePressed", function() frame:Hide() end)
-    edit:SetScript("OnEnterPressed", function() frame:Hide() end)
+    edit:SetScript("OnEnterPressed", function()
+        if frame.submit then
+            frame.submit()
+        else
+            frame:Hide()
+        end
+    end)
     frame.edit = edit
 
     local cancel = Widgets.Button(frame, CLOSE, 84, function() frame:Hide() end)
     cancel:SetPoint("BOTTOMRIGHT", -13, 12)
     frame.cancel = cancel
     local accept = Widgets.Button(frame, DELETE, 84, function()
+        if frame.submit then
+            frame.submit()
+            return
+        end
         local action = frame.action
         frame:Hide()
         if action then
@@ -91,6 +112,7 @@ local function MakeDialog(parent)
             frame.copyEdit:ClearFocus()
         end
         frame.action = nil
+        frame.submit = nil
     end)
     return frame
 end
@@ -125,8 +147,10 @@ function Widgets.Dialog(parent, title, prompt, text, action, multiline)
         frame.copyScroll:SetShown(multiline == true)
     end
     frame.accept:SetShown(action ~= nil)
+    frame.accept:SetText(DELETE)
     frame.cancel:SetText(action and CANCEL or CLOSE)
-    frame.action = action
+    frame.action, frame.submit = action, nil
+    frame.edit:SetMaxLetters(0)
     frame:Show()
     if text then
         local edit = multiline and frame.copyEdit or frame.edit
@@ -135,6 +159,24 @@ function Widgets.Dialog(parent, title, prompt, text, action, multiline)
         edit:HighlightText()
         if multiline then
             frame.copyScroll:SetVerticalScroll(0)
+        end
+    end
+end
+
+function Widgets.Prompt(parent, title, prompt, initial, accept, action)
+    Widgets.Dialog(parent, title, prompt, initial)
+    local frame = parent.noteDialog
+    frame.cancel:SetText(CANCEL)
+    frame.accept:SetText(accept)
+    frame.accept:Show()
+    frame.edit:SetMaxLetters(80)
+    frame.submit = function()
+        local ok, message = action(ns.Store.DecodeEditorText(frame.edit:GetText()))
+        if ok then
+            frame:Hide()
+        else
+            frame.prompt:SetText(message)
+            frame.edit:SetFocus()
         end
     end
 end

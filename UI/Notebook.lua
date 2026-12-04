@@ -9,16 +9,6 @@ ns.Notebook = Notebook
 local NAME = "AzerothFieldNotesFrame"
 local ROW_HEIGHT = 54
 
-local function SetNoteDate(label, note)
-    if not note then
-        label:SetText("")
-    elseif note.deleted then
-        label:SetText("Deleted " .. date("%b %d, %Y", note.deleted))
-    else
-        label:SetText("Edited " .. date("%b %d, %Y  %H:%M", note.updated))
-    end
-end
-
 local function Row(self)
     local row = CreateFrame("Button", nil, self.listChild)
     row:SetHeight(ROW_HEIGHT)
@@ -127,7 +117,9 @@ function Notebook:RefreshList(resetScroll, selectMatch)
     self.listTitle:SetText(Widgets.Literal(title))
     self.showLocations = folderID == nil
     self.notes = self.store:List(self.inTrash, query, folderID)
-    Widgets.SizeScroll(self.list, self.listChild, #self.notes * ROW_HEIGHT)
+    local count = #self.notes
+    self.listCount:SetText(("%d %s"):format(count, count == 1 and "note" or "notes"))
+    Widgets.SizeScroll(self.list, self.listChild, count * ROW_HEIGHT)
     if resetScroll then
         self.list:SetVerticalScroll(0)
     end
@@ -143,7 +135,6 @@ function Notebook:RefreshList(resetScroll, selectMatch)
             self:Select(self.notes[1])
         end
     end
-    self.count:SetText(("%d %s"):format(#self.notes, #self.notes == 1 and "note" or "notes"))
     self:DrawRows()
 end
 
@@ -178,7 +169,6 @@ function Notebook:SyncDetail(focus)
     self.remove:SetShown(note ~= nil and note.deleted ~= nil)
     self.mode:SetText(writing and "View" or "Edit")
     self.pin:SetText(note and note.pinned and "Unpin" or "Pin")
-    SetNoteDate(self.modified, note)
 
     if writing then
         self.preview:SetBody(nil)
@@ -296,7 +286,6 @@ function Notebook:SaveTask(previous, body)
         return false
     end
     self.store:Write(note, body)
-    SetNoteDate(self.modified, note)
     self:RefreshList()
     return true
 end
@@ -314,7 +303,6 @@ function Notebook:TrackedTaskChanged(note)
         else
             self.preview:SetBody(note.body, true, self.tracking:Read(note), true)
         end
-        SetNoteDate(self.modified, note)
     end
     if self.frame:IsShown() then
         self:RefreshList()
@@ -399,7 +387,6 @@ local function SetupEditor(self, parent)
         scroll:UpdateScrollChildRect()
         if self.note and self.writing and not self.loading then
             self.store:Write(self.note, ItemLinks.ToMarkdown(body))
-            SetNoteDate(self.modified, self.note)
         end
     end
     edit:SetScript("OnTextChanged", UpdateText)
@@ -457,9 +444,11 @@ local function SetupList(self, parent, width)
     self.listTitle:SetPoint("TOPRIGHT", -12, -10)
     self.listTitle:SetMaxLines(1)
     self.listTitle:SetWordWrap(false)
+    self.listCount = Widgets.Label(sidebar, "GameFontDisableSmall")
+    self.listCount:SetPoint("TOPLEFT", self.listTitle, "BOTTOMLEFT", 0, -3)
 
     self.list, self.listChild = Widgets.Scroll(sidebar, "ListScroll")
-    self.list:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 3, -31)
+    self.list:SetPoint("TOPLEFT", self.listCount, "BOTTOMLEFT", -9, -6)
     self.list:SetPoint("BOTTOMRIGHT", sidebar, "BOTTOMRIGHT", -25, 5)
     self.list.scrollBarHideable = true
     self.list:HookScript("OnVerticalScroll", function() self:DrawRows() end)
@@ -550,14 +539,6 @@ local function SetupToolbar(self, listPanel)
     self.restore:SetPoint("RIGHT", self.remove, "LEFT", -8, 0)
 end
 
-local function SetupFooter(self, pane)
-    local frame = self.frame
-    self.count = Widgets.Label(frame, "GameFontDisableSmall")
-    self.count:SetPoint("BOTTOMLEFT", 16, 8)
-    self.modified = Widgets.Label(frame, "GameFontDisableSmall")
-    self.modified:SetPoint("TOPLEFT", pane, "BOTTOMLEFT", 15, -4)
-end
-
 local function SetupWindow(self)
     local frame = self.frame
     local saved = self.store.data.window
@@ -571,6 +552,7 @@ local function SetupWindow(self)
         FrameTemplate_SetAtticHeight(frame, 60 + self.toolbarOffset)
     end
     ButtonFrameTemplate_HidePortrait(frame)
+    ButtonFrameTemplate_HideButtonBar(frame)
     frame:SetFrameStrata("HIGH")
     frame:EnableMouse(true)
     frame:SetMovable(true)
@@ -635,7 +617,6 @@ function Notebook.New(store, tracking, tracker)
     pane:SetPoint("TOPLEFT", listPanel, "TOPRIGHT", 1, 0)
     pane:SetPoint("BOTTOMRIGHT", frame.Inset, "BOTTOMRIGHT", -2, 2)
     SetupToolbar(self, listPanel)
-    SetupFooter(self, pane)
     self.empty = Widgets.Label(pane, "GameFontHighlight")
     self.empty:SetPoint("CENTER", -4, 9)
     local function ToggleTrack(source, checklist)

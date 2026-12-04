@@ -4,6 +4,7 @@
 ## Version: 0.0.0
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 ## SavedVariables: AzerothFieldNotesDB
+## OptionalDeps: Blizzard_ObjectiveTracker
 
 Store.lua
 Markdown\Entities.lua
@@ -12,7 +13,11 @@ Markdown\Unicode.lua
 Markdown\HTML.lua
 Markdown\Inline.lua
 Markdown\Blocks.lua
+Markdown\Checklists.lua
+Tracking.lua
 UI\Widgets.lua
+UI\ObjectiveTracker.xml
+UI\ObjectiveTracker.lua
 UI\Preview.lua
 UI\Notebook.lua
 Addon.lua

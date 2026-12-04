@@ -46,9 +46,17 @@ function Store:Write(note, body)
     if note.deleted or note.body == body then
         return
     end
+    local previous = note.body
     note.body = body
     note.updated = self.clock()
     self.summaries[note.id] = nil
+    self:Notify(note, previous)
+end
+
+function Store:Notify(note, previous)
+    if self.onNoteChanged then
+        self.onNoteChanged(note, previous)
+    end
 end
 
 function Store:Pin(note)
@@ -59,16 +67,19 @@ end
 
 function Store:Trash(note)
     note.deleted = self.clock()
+    self:Notify(note)
 end
 
 function Store:Restore(note)
     note.deleted = nil
+    self:Notify(note)
 end
 
 function Store:Remove(note)
     if note.deleted then
         self.data.notes[note.id] = nil
         self.summaries[note.id] = nil
+        self:Notify(note)
     end
 end
 

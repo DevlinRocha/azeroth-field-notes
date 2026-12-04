@@ -1,0 +1,17 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Frame name="AzerothFieldNotesObjectiveLineTemplate" inherits="ObjectiveTrackerLineTemplate" virtual="true">
+        <Frames>
+            <CheckButton parentKey="TaskCheck" inherits="UICheckButtonTemplate">
+                <Size x="18" y="18"/>
+                <Anchors>
+                    <Anchor point="TOPLEFT" x="0" y="2"/>
+                </Anchors>
+            </CheckButton>
+        </Frames>
+        <Scripts>
+            <OnLoad inherit="append">
+                self.Text:SetPoint("LEFT", self.TaskCheck, "RIGHT", 2, 0);
+            </OnLoad>
+        </Scripts>
+    </Frame>
+</Ui>

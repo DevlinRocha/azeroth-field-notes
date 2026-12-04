@@ -3,7 +3,7 @@ local addonName, ns = ...
 local DEFAULT_KEY = "CTRL-N"
 local BINDING = "AZEROTHFIELDNOTES_TOGGLE"
 local events = CreateFrame("Frame")
-local store, notebook, defaultActive
+local store, notebook, tracking, tracker, defaultActive
 
 local STARTER_NOTE = [[
 # Elwynn Field Journal
@@ -70,9 +70,13 @@ local function UpdateShortcut()
     end
 end
 
+local function GetNotebook()
+    notebook = notebook or ns.Notebook.New(store, tracking, tracker)
+    return notebook
+end
+
 function AzerothFieldNotes_Toggle()
-    notebook = notebook or ns.Notebook.New(store)
-    notebook:Toggle()
+    GetNotebook():Toggle()
 end
 
 SLASH_AZEROTHFIELDNOTES1 = "/fieldnotes"
@@ -91,6 +95,14 @@ events:SetScript("OnEvent", function(self, event, loaded)
                 store:Write(store:Create(), STARTER_NOTE)
             end
             AzerothFieldNotesDB = store.data
+            tracking = ns.Tracking.New(store)
+            tracker = ns.ObjectiveTracker.New(tracking, function(noteID, checklistID)
+                GetNotebook():OpenChecklist(noteID, checklistID)
+            end, function(note)
+                if notebook then
+                    notebook:TrackedTaskChanged(note)
+                end
+            end)
             self:RegisterEvent("PLAYER_LOGIN")
             self:RegisterEvent("UPDATE_BINDINGS")
         end

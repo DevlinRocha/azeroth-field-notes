@@ -154,7 +154,9 @@ function Notebook:SyncDetail(focus)
         end
     else
         self.edit:ClearFocus()
-        self.preview:SetBody(hasBody and note.body or nil, editable)
+        local body = hasBody and note.body or nil
+        local document = body and body ~= self.preview.bodySource and self.tracking:Read(note)
+        self.preview:SetBody(body, editable, document)
     end
 end
 
@@ -176,6 +178,20 @@ function Notebook:SelectFromList(note)
         self:Select(note)
         self:RefreshList()
     end
+end
+
+function Notebook:OpenChecklist(noteID, checklistID)
+    local note = self.store:Get(noteID)
+    if not note or note.deleted then
+        return
+    end
+    self:SetScope(false)
+    self.search:SetText("")
+    self.search:ClearFocus()
+    self:Select(note)
+    self:RefreshList()
+    self.frame:Show()
+    self.preview:JumpToChecklist(checklistID)
 end
 
 function Notebook:SetScope(inTrash)
@@ -216,6 +232,26 @@ function Notebook:SaveTask(previous, body)
     SetNoteDate(self.modified, note)
     self:RefreshList()
     return true
+end
+
+function Notebook:TrackedTaskChanged(note)
+    if self.note == note then
+        if self.writing then
+            local cursor = self.edit:GetCursorPosition()
+            local scroll = self.editScroll:GetVerticalScroll()
+            self.loading = true
+            self.edit:SetText(note.body)
+            self.edit:SetCursorPosition(cursor)
+            self.loading = false
+            self.editScroll:SetVerticalScroll(math.min(scroll, self.editScroll:GetVerticalScrollRange()))
+        else
+            self.preview:SetBody(note.body, true, self.tracking:Read(note), true)
+        end
+        SetNoteDate(self.modified, note)
+    end
+    if self.frame:IsShown() then
+        self:RefreshList()
+    end
 end
 
 function Notebook:ChangePin()
@@ -418,9 +454,11 @@ local function SetupWindow(self)
     tinsert(UISpecialFrames, NAME)
 end
 
-function Notebook.New(store)
+function Notebook.New(store, tracking, tracker)
     local frame = CreateFrame("Frame", NAME, UIParent, "ButtonFrameTemplate")
-    local self = setmetatable({ frame = frame, store = store, rows = {}, notes = {}, inTrash = false }, Notebook)
+    local self = setmetatable({
+        frame = frame, store = store, tracking = tracking, rows = {}, notes = {}, inTrash = false,
+    }, Notebook)
     SetupWindow(self)
     SetupToolbar(self)
     SetupFooter(self)
@@ -430,11 +468,14 @@ function Notebook.New(store)
     pane:SetPoint("BOTTOMRIGHT", frame.Inset, "BOTTOMRIGHT", -2, 2)
     self.empty = Widgets.Label(pane, "GameFontHighlight")
     self.empty:SetPoint("CENTER", -4, 9)
+    local function ToggleTrack(source, checklist)
+        return tracking:Toggle(self.note, source, checklist)
+    end
     self.preview = ns.Preview.New(pane, function(url)
         Widgets.Dialog(frame, "Copy Link", "Press Ctrl+C to copy the destination.", url)
     end, function(previous, body)
         return self:SaveTask(previous, body)
-    end)
+    end, tracker:IsAvailable() and ToggleTrack or nil)
     ArrangeScroll(self.preview.scroll, pane, 6)
     SetupEditor(self, pane)
     self:RefreshList()

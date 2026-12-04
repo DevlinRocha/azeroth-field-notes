@@ -19,6 +19,8 @@ local HEAD_BG = { 0.43, 0.31, 0.14, 0.38 }
 local PADDING = 15
 local STRIP = 72
 local CHECKBOX_SIZE = 20
+local TRACK_BUTTON_WIDTH = 72
+local TRACK_BUTTON_HEIGHT = 23
 local HEADING_SIZE = { 23, 19, 16, 14, 13, 12 }
 local ITALIC_FONT = "Interface\\AddOns\\" .. addonName .. "\\Media\\Cardo-Italic.ttf"
 
@@ -245,6 +247,14 @@ function Layout:Table(node, x, y, width)
 end
 
 function Layout:List(node, x, y, width)
+    if self.canTrack and node.checklist then
+        local buttonWidth = math.min(TRACK_BUTTON_WIDTH, width)
+        self.records[#self.records + 1] = {
+            kind = "track", x = x + width - buttonWidth, y = y, width = buttonWidth,
+            height = TRACK_BUTTON_HEIGHT, checklist = node.checklist,
+        }
+        y = y + TRACK_BUTTON_HEIGHT + 2
+    end
     for index, entry in ipairs(node.children) do
         local indent, markerBottom
         if entry.taskOffset then
@@ -308,6 +318,14 @@ local function MakeItem(parent, kind, preview)
     if kind == "rect" then
         return parent:CreateTexture(nil, "BACKGROUND")
     end
+    if kind == "track" then
+        return Widgets.Button(parent, "Track", TRACK_BUTTON_WIDTH, function(self)
+            local checklist = self.checklist
+            if checklist and preview.toggleTrack(preview.bodySource, checklist) then
+                self:SetText(checklist.trackID and "Untrack" or "Track")
+            end
+        end)
+    end
     if kind == "task" then
         local item = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
         item:SetScript("OnClick", function(self)
@@ -352,6 +370,9 @@ local function Paint(item, record, parent, tasksEditable)
     item:SetSize(math.max(1, record.width), record.height)
     if record.kind == "rect" then
         item:SetColorTexture(unpack(record.color))
+    elseif record.kind == "track" then
+        item.checklist = record.checklist
+        item:SetText(record.checklist.trackID and "Untrack" or "Track")
     elseif record.kind == "task" then
         item.task = record.task
         item:SetChecked(record.task.checked)
@@ -395,6 +416,8 @@ function Preview:Release(index, item)
     item:Hide()
     if kind == "task" then
         item.task = nil
+    elseif kind == "track" then
+        item.checklist = nil
     end
     self.active[index] = nil
     local pool = self.pools[kind]
@@ -447,6 +470,7 @@ function Preview:Reflow(resetScroll)
     end
     local layout = setmetatable({
         records = {}, ruler = self.ruler, body = self.body, heading = self.heading, code = self.code, italic = self.italic,
+        canTrack = self.tasksEditable and self.toggleTrack ~= nil,
     }, Layout)
     local bottom = layout:Blocks(self.document or {}, PADDING, 12, width)
     table.sort(layout.records, function(a, b) return a.y < b.y end)
@@ -458,16 +482,25 @@ function Preview:Reflow(resetScroll)
     self:Visible()
 end
 
-function Preview:SetBody(body, tasksEditable)
+function Preview:SetBody(body, tasksEditable, document, keepScroll)
     local changed = body ~= self.bodySource
     local wasEditable = self.tasksEditable
     self.tasksEditable = tasksEditable == true
     if changed then
         self.bodySource = body
-        self.document = body and ns.Markdown.Parse(body) or nil
+        self.document = body and (document or ns.Markdown.Parse(body)) or nil
     end
     if changed or self.tasksEditable ~= wasEditable then
-        self:Reflow(changed)
+        self:Reflow(changed and not keepScroll)
+    end
+end
+
+function Preview:JumpToChecklist(id)
+    for _, record in ipairs(self.records) do
+        if record.kind == "track" and record.checklist.trackID == id then
+            self.scroll:SetVerticalScroll(math.min(math.max(0, record.y - 8), self.scroll:GetVerticalScrollRange()))
+            return
+        end
     end
 end
 
@@ -482,7 +515,7 @@ function Preview:ToggleTask(task)
     end
 end
 
-function Preview.New(parent, openLink, saveTask)
+function Preview.New(parent, openLink, saveTask, toggleTrack)
     local scroll, child = Widgets.Scroll(parent, "PreviewScroll")
     local ruler = Widgets.Label(child)
     ruler:SetWordWrap(false)
@@ -492,8 +525,9 @@ function Preview.New(parent, openLink, saveTask)
     local italicFont = ruler:SetFont(ITALIC_FONT, 14) and ITALIC_FONT or nil
     local self = setmetatable({
         scroll = scroll, child = child, ruler = ruler, openLink = openLink, saveTask = saveTask, italic = italicFont,
+        toggleTrack = toggleTrack,
         body = { font = bodyFont, size = 14 }, heading = { font = bodyFont, size = 13, strong = true },
-        code = { font = codeFont, size = 13 }, pools = { text = {}, image = {}, rect = {}, task = {} },
+        code = { font = codeFont, size = 13 }, pools = { text = {}, image = {}, rect = {}, task = {}, track = {} },
         records = {}, active = {}, tasksEditable = false,
     }, Preview)
     scroll:HookScript("OnShow", function() self:Visible() end)

@@ -292,7 +292,7 @@ local function ReadQuote(lines, index, context, depth)
         end
         index = index + 1
     end
-    return { kind = "quote", children = ParseBlocks(quoted, context, depth + 1) }, index
+    return { kind = "quote", children = ParseBlocks(quoted, context, depth + 1), lines = quoted }, index
 end
 
 local function ReadListItem(lines, index, marker)
@@ -544,4 +544,19 @@ function Markdown.ToggleTask(text, offset)
         local checked = marker ~= "x" and marker ~= "X"
         return text:sub(1, offset - 1) .. (checked and "x" or " ") .. text:sub(offset + 1), checked
     end
+end
+
+function Markdown.QuoteText(quote, body)
+    local lines, text = quote.lines, {}
+    for i, line in ipairs(lines) do
+        local start = line:find("%S")
+        if start then
+            -- Keep the quote's indentation and read the current contents, including any toggled tasks.
+            local offset = lines.offsets[i] - 1
+            text[i] = line:sub(1, start - 1) .. body:sub(offset + start, offset + #line)
+        else
+            text[i] = line
+        end
+    end
+    return table.concat(text, "\n")
 end

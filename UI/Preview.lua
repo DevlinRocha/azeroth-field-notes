@@ -19,6 +19,12 @@ local HEAD_BG = { 0.43, 0.31, 0.14, 0.38 }
 local PADDING = 15
 local STRIP = 72
 local CHECKBOX_SIZE = 20
+local COPY_BUTTON_SIZE = 20
+local COPY_GUTTER = COPY_BUTTON_SIZE + 4
+local COPY_ICON = {
+    { 8, -4, 8, 1 }, { 15, -5, 1, 8 }, { 13, -12, 2, 1 },
+    { 4, -7, 9, 1 }, { 4, -8, 1, 8 }, { 12, -8, 1, 8 }, { 4, -16, 9, 1 },
+}
 local TRACK_BUTTON_WIDTH = 72
 local TRACK_BUTTON_HEIGHT = 23
 local HEADING_SIZE = { 23, 19, 16, 14, 13, 12 }
@@ -281,6 +287,10 @@ function Layout:List(node, x, y, width)
     return y + 5
 end
 
+function Layout:AddCopyBlock(node, x, top, width, bottom)
+    self.copyBlocks[#self.copyBlocks + 1] = { x = x, right = x + width, y = top, bottom = bottom, node = node }
+end
+
 function Layout:Blocks(nodes, x, y, width, compact)
     for _, node in ipairs(nodes) do
         local kind = node.kind
@@ -295,29 +305,109 @@ function Layout:Blocks(nodes, x, y, width, compact)
             y = y + 15
         elseif kind == "quote" then
             local inset = math.min(13, width / 8)
-            local bottom = self:Blocks(node.children, x + inset, y + 3, width - inset, compact)
-            bottom = math.max(bottom, y + 15)
+            local gutter = math.min(COPY_GUTTER, width / 3)
+            local bottom = self:Blocks(node.children, x + inset, y + 3, width - inset - gutter, compact)
+            bottom = math.max(bottom, y + COPY_BUTTON_SIZE)
             self:Rect(x + 1, y, 2, bottom - y, RULE)
+            self:AddCopyBlock(node, x, y, width, bottom)
             y = bottom + 5
         elseif kind == "list" then
             y = self:List(node, x, y, width)
         elseif kind == "code" or kind == "html" then
             local top = y
             local inset = math.min(9, width / 8)
+            local gutter = kind == "code" and math.min(COPY_GUTTER, width / 3) or 0
+            local textWidth = width - inset - math.max(inset, gutter)
             y = y + 6
             if node.info and node.info ~= "" then
-                y = self:Flow({ { text = node.info, style = self.heading } }, x + inset, y, width - 2 * inset, self.heading)
+                y = self:Flow({ { text = node.info, style = self.heading } }, x + inset, y, textWidth, self.heading)
             end
             for _, line in ipairs(node.lines) do
-                y = self:Flow({ { text = line, style = self.code } }, x + inset, y, width - 2 * inset, self.code, nil, true)
+                y = self:Flow({ { text = line, style = self.code } }, x + inset, y, textWidth, self.code, nil, true)
             end
-            self:Rect(x, top, width, y - top + 6, CODE_BG)
-            y = y + 13
+            local bottom = y + 6
+            if kind == "code" then
+                bottom = math.max(bottom, top + COPY_BUTTON_SIZE)
+                self:AddCopyBlock(node, x, top, width, bottom)
+            end
+            self:Rect(x, top, width, bottom - top, CODE_BG)
+            y = bottom + 7
         elseif kind == "table" then
             y = self:Table(node, x, y, width)
         end
     end
     return y
+end
+
+local function MakeCopyButton(scroll, action)
+    local button = CreateFrame("Button", nil, scroll)
+    button:SetFrameLevel(scroll:GetFrameLevel() + 3)
+    button:SetSize(COPY_BUTTON_SIZE, COPY_BUTTON_SIZE)
+    button:SetAlpha(0.55)
+    button:Hide()
+    for _, segment in ipairs(COPY_ICON) do
+        local stroke = Widgets.Swatch(button, "ARTWORK", PAPER[1], PAPER[2], PAPER[3], 1)
+        stroke:SetPoint("TOPLEFT", segment[1], segment[2])
+        stroke:SetSize(segment[3], segment[4])
+    end
+    button:SetScript("OnEnter", function(self)
+        self:SetAlpha(1)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(self.block.node.kind == "code" and "Copy code" or "Copy quote")
+        GameTooltip:Show()
+    end)
+    local function ClearHover(self)
+        self:SetAlpha(0.55)
+        if GameTooltip:IsOwned(self) then
+            GameTooltip:Hide()
+        end
+    end
+    button:SetScript("OnLeave", ClearHover)
+    button:SetScript("OnHide", ClearHover)
+    button:SetScript("OnClick", function(self)
+        if self.block then
+            action(self.block.node)
+        end
+    end)
+    return button
+end
+
+function Preview:UpdateCopyButton()
+    local scroll, button = self.scroll, self.copyButton
+    if #self.copyBlocks > 0 and scroll:IsMouseOver() then
+        local focus = GetMouseFoci()[1]
+        while focus and focus ~= scroll do
+            focus = focus:GetParent()
+        end
+        if focus then
+            local offset, height = scroll:GetVerticalScroll(), scroll:GetHeight()
+            local x, y = GetCursorPosition()
+            local scale = scroll:GetEffectiveScale()
+            x, y = x / scale - scroll:GetLeft(), scroll:GetTop() - y / scale + offset
+            local block = button:IsShown() and button:IsMouseOver() and button.block
+            if not block or block.bottom <= offset or block.y >= offset + height then
+                block = nil
+                -- Nested blocks are laid out before the enclosing quote.
+                for _, candidate in ipairs(self.copyBlocks) do
+                    if x >= candidate.x and x < candidate.right and y >= candidate.y and y < candidate.bottom then
+                        block = candidate
+                        break
+                    end
+                end
+            end
+            if block then
+                local top = math.min(math.max(0, block.y - offset), height - COPY_BUTTON_SIZE)
+                if button.block ~= block or button.top ~= top then
+                    button:ClearAllPoints()
+                    button:SetPoint("TOPRIGHT", scroll, "TOPLEFT", block.right, -top)
+                    button.block, button.top = block, top
+                end
+                button:Show()
+                return
+            end
+        end
+    end
+    button:Hide()
 end
 
 local function MakeItem(parent, kind, preview)
@@ -474,13 +564,17 @@ function Preview:Reflow(resetScroll)
     for index, item in pairs(self.active) do
         self:Release(index, item)
     end
+    self.copyButton:Hide()
+    self.copyButton.block = nil
     local layout = setmetatable({
-        records = {}, ruler = self.ruler, body = self.body, heading = self.heading, code = self.code, italic = self.italic,
+        records = {}, copyBlocks = {}, ruler = self.ruler, body = self.body, heading = self.heading, code = self.code,
+        italic = self.italic,
         canTrack = self.tasksEditable and self.toggleTrack ~= nil,
     }, Layout)
     local bottom = layout:Blocks(self.document or {}, PADDING, 12, width)
     table.sort(layout.records, function(a, b) return a.y < b.y end)
     self.records = layout.records
+    self.copyBlocks = layout.copyBlocks
     Widgets.SizeScroll(self.scroll, self.child, bottom + 12)
     if resetScroll then
         self.scroll:SetVerticalScroll(0)
@@ -521,7 +615,7 @@ function Preview:ToggleTask(task)
     end
 end
 
-function Preview.New(parent, openLink, saveTask, toggleTrack)
+function Preview.New(parent, openLink, saveTask, toggleTrack, showCopy)
     local scroll, child = Widgets.Scroll(parent, "PreviewScroll")
     local ruler = Widgets.Label(child)
     ruler:SetWordWrap(false)
@@ -534,8 +628,15 @@ function Preview.New(parent, openLink, saveTask, toggleTrack)
         toggleTrack = toggleTrack,
         body = { font = bodyFont, size = 14 }, heading = { font = bodyFont, size = 13, strong = true },
         code = { font = codeFont, size = 13 }, pools = { text = {}, image = {}, rect = {}, task = {}, track = {} },
-        records = {}, active = {}, tasksEditable = false,
+        records = {}, copyBlocks = {}, active = {}, tasksEditable = false,
     }, Preview)
+    self.copyButton = MakeCopyButton(scroll, function(node)
+        local text = node.kind == "code" and table.concat(node.lines, "\n") or ns.Markdown.QuoteText(node, self.bodySource)
+        showCopy(node.kind, text)
+    end)
+    scroll:EnableMouseMotion(true)
+    scroll:HookScript("OnUpdate", function() self:UpdateCopyButton() end)
+    scroll:HookScript("OnHide", function() self.copyButton:Hide() end)
     scroll:HookScript("OnShow", function() self:Visible() end)
     scroll:HookScript("OnVerticalScroll", function() self:Visible() end)
     scroll:HookScript("OnSizeChanged", function(_, width)

@@ -476,7 +476,13 @@ function Notebook.New(store, tracking, tracker)
         Widgets.Dialog(frame, "Copy Link", "Press Ctrl+C to copy the destination.", url)
     end, function(previous, body)
         return self:SaveTask(previous, body)
-    end, tracker:IsAvailable() and ToggleTrack or nil)
+    end, tracker:IsAvailable() and ToggleTrack or nil, function(kind, text)
+        if kind == "code" then
+            Widgets.Dialog(frame, "Copy Code", "Press Ctrl+C to copy the code.", text, nil, true)
+        else
+            Widgets.Dialog(frame, "Copy Quote", "Press Ctrl+C to copy the quote.", text, nil, true)
+        end
+    end)
     ArrangeScroll(self.preview.scroll, pane, 6)
     SetupEditor(self, pane)
     self:RefreshList()

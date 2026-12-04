@@ -22,6 +22,8 @@ A small Markdown notebook for **World of Warcraft: Forever 1.60.1** (interface 1
 
 The reader supports CommonMark headings, paragraphs, nested and ordered lists, blockquotes, emphasis, strong emphasis, code spans and blocks, dividers, escapes, entities, links, images, soft and hard breaks, and reference definitions. It also supports pipe tables, checklists, strikethrough, and autolinked web addresses.
 
+In **View**, hover over a code block or a `>` blockquote and click the copy icon. Press **Ctrl+C** to copy the selected contents.
+
 Write a checklist in **Edit** mode with `- [ ] Collect herbs` and `- [x] Visit the inn`. Use **View** to click the boxes. Each click updates the Markdown and autosaves with the note. Checkboxes in **Recently Deleted** are read-only.
 
 Click **Track** above a checklist in **View** to pin it under **Field Notes** in the native Objectives tracker. Click the checkbox beside a task to check or uncheck it. Hover over the checkbox to see what clicking will do. The change saves to the note's Markdown and updates its progress. Click the tracked title to open the checklist, or click **Untrack** in the note to remove it from Objectives. Tracked checklists are saved with the note and are hidden while it is in **Recently Deleted**.

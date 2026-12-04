@@ -13,12 +13,14 @@ A small Markdown notebook for **World of Warcraft: Forever 1.60.1** (interface 1
 ## Use
 
 - New installations start with **Elwynn Field Journal**, an editable note that shows what Markdown can do.
-- **New Note** opens a blank editor. The first content line supplies the note's title.
+- Browse **All Notes**, **Unfiled**, and your folders in the sidebar. Existing notes start in **Unfiled** and also appear in **All Notes**. Click **New Folder** to add a top-level folder. Right-click a folder or use its **…** menu to create a subfolder, rename it, move it, or delete it. Use the plus and minus buttons to expand or collapse branches.
+- **New Note** opens a blank editor in the selected folder. The first content line supplies the note's title. To file an existing note, drag it onto a folder or use **Move…**. Drag folders onto other folders to nest them, or onto **All Notes** to move them to the top level.
 - **Edit** shows the Markdown with item links displayed as compact blue names. **View** displays the formatted note. Edits autosave through the game's regular save cycle on logout or UI reload.
 - To link an item, place the cursor in the note editor and **Shift-click** the item in your bags, on your character, or in chat. You can also type an exact item name like `[Runecloth]`. **View** links the name when WoW has that item in its local cache. Hover for the tooltip or click to keep the details open.
 - Press **Enter** at the end of a list item to add another at the same level, or **Shift+Enter** to add a nested item. On an empty item, either key clears the marker and leaves the cursor on that line. In ordinary text, both keys insert a line break that stays visible in **View**.
 - Press **Tab** anywhere in a list item to nest it under the preceding item. Press **Shift+Tab** to move a nested item up one level. Continuation lines and nested items move with it.
-- Search matches text anywhere in a note. **Pin** keeps a note at the top. **Trash** moves it to **Recently Deleted**, where it can be restored or permanently deleted.
+- Search matches text across folders. Use the search box in **Recently Deleted** to search deleted notes. **Pin** keeps a note at the top of its list.
+- **Trash** moves a note to **Recently Deleted**, where it can be restored or permanently deleted. Deleting a folder sends notes from that folder and its subfolders to **Recently Deleted**. Notes restored after their folder was deleted go to **Unfiled**.
 - Drag the title bar to move the window. Drag the lower-right corner to resize it.
 
 ## Markdown
@@ -51,10 +53,11 @@ WoW renders images from installed game files, such as `![Compass](Interface/Icon
 | File | Responsibility |
 | --- | --- |
 | `Addon.lua` and `Bindings.xml` | Addon lifecycle, slash commands, and the default and configurable keybindings |
-| `Store.lua` | SavedVariables, note lifecycle, search, sorting, and title excerpts |
+| `Store.lua` | SavedVariables, folder hierarchy, note lifecycle, search, sorting, and title excerpts |
 | `Markdown/Blocks.lua` and `Markdown/Inline.lua` | Markdown block and inline parsing into a document tree |
 | `Markdown/HTML.lua`, `Unicode.lua`, `UnicodeData.lua`, and `Entities.lua` | HTML boundaries, Unicode classification and case folding, and named entity lookup |
 | `UI/Notebook.lua` | Window, editor, search, selection, and note commands |
+| `UI/Folders.lua` | Folder sidebar, folder commands, and move menus |
 | `UI/Preview.lua` and `UI/Widgets.lua` | Reader layout, recycled render widgets, and shared WoW controls |
 | `UI/ItemLinks.lua` | Compact editor links and item name lookup |
 | `UI/QuoteShare.lua` | Blockquote sharing through the native chat channel menu |

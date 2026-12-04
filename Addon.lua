@@ -5,6 +5,47 @@ local BINDING = "AZEROTHFIELDNOTES_TOGGLE"
 local events = CreateFrame("Frame")
 local store, notebook, defaultActive
 
+local STARTER_NOTE = [[
+# Elwynn Field Journal
+*Sample entry from the roads around Goldshire.*
+
+## Route
+1. Leave **Goldshire** by the eastern road.
+2. Follow *Crystal Lake* and scout these landmarks:
+   - The old bridge
+   - The murloc camp
+
+## Pack before departure
+- [x] Fill the water flask
+- [ ] Bring a spare torch
+
+> The innkeeper says to ~~take the shortcut~~ stay on the road.
+
+---
+
+### Supplies
+| Item | Packed |
+| --- | ---: |
+| Bread | 2 |
+| Torches | 1 |
+
+Camp marker: `ELWYNN-02`\
+Return before dusk &rarr; Goldshire Inn.
+A \*star\* on the map marks the rendezvous.
+
+~~~text
+Camp: Goldshire Inn
+Watch: East road
+~~~
+
+![Scout's map](Interface/Icons/INV_Misc_Map_01)
+
+More about Azeroth at [World of Warcraft][wow].
+https://worldofwarcraft.blizzard.com/
+
+[wow]: https://worldofwarcraft.blizzard.com/
+]]
+
 BINDING_HEADER_AZEROTHFIELDNOTES = "Azeroth Field Notes"
 BINDING_NAME_AZEROTHFIELDNOTES_TOGGLE = "Toggle Azeroth Field Notes"
 
@@ -44,7 +85,11 @@ events:SetScript("OnEvent", function(self, event, loaded)
     if event == "ADDON_LOADED" then
         if loaded == addonName then
             self:UnregisterEvent("ADDON_LOADED")
-            store = ns.Store.Open(AzerothFieldNotesDB, time)
+            local savedData = AzerothFieldNotesDB
+            store = ns.Store.Open(savedData, time)
+            if savedData == nil then
+                store:Write(store:Create(), STARTER_NOTE)
+            end
             AzerothFieldNotesDB = store.data
             self:RegisterEvent("PLAYER_LOGIN")
             self:RegisterEvent("UPDATE_BINDINGS")

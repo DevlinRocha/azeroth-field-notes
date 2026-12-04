@@ -31,7 +31,8 @@ function ItemLinks.Lookup(name)
     local itemName, link = C_Item.GetItemInfo(name)
     if itemName and not (issecretvalue and issecretvalue(itemName))
         and ns.Unicode.Fold(itemName) == ns.Unicode.Fold(name) then
-        return ItemLinks.Parts(link)
+        local url, label = ItemLinks.Parts(link)
+        return url, label, link
     end
 end
 

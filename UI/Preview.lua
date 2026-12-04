@@ -1,6 +1,6 @@
 local addonName, ns = ...
 
-local Widgets, Inline, ItemLinks = ns.Widgets, ns.Inline, ns.ItemLinks
+local Widgets, Inline, ItemLinks, QuoteShare = ns.Widgets, ns.Inline, ns.ItemLinks, ns.QuoteShare
 local Preview = {}
 Preview.__index = Preview
 ns.Preview = Preview
@@ -21,6 +21,9 @@ local STRIP = 72
 local CHECKBOX_SIZE = 20
 local COPY_BUTTON_SIZE = 20
 local COPY_GUTTER = COPY_BUTTON_SIZE + 4
+local QUOTE_BUTTON_GAP = 2
+local QUOTE_BUTTON_HEIGHT = COPY_BUTTON_SIZE + QUOTE_BUTTON_GAP + QuoteShare.buttonSize
+local QUOTE_GUTTER = QuoteShare.buttonSize + 4
 local COPY_ICON = {
     { 8, -4, 8, 1 }, { 15, -5, 1, 8 }, { 13, -12, 2, 1 },
     { 4, -7, 9, 1 }, { 4, -8, 1, 8 }, { 12, -8, 1, 8 }, { 4, -16, 9, 1 },
@@ -315,9 +318,9 @@ function Layout:Blocks(nodes, x, y, width, compact)
             y = y + 15
         elseif kind == "quote" then
             local inset = math.min(13, width / 8)
-            local gutter = math.min(COPY_GUTTER, width / 3)
+            local gutter = math.min(QUOTE_GUTTER, width / 3)
             local bottom = self:Blocks(node.children, x + inset, y + 3, width - inset - gutter, compact)
-            bottom = math.max(bottom, y + COPY_BUTTON_SIZE)
+            bottom = math.max(bottom, y + QUOTE_BUTTON_HEIGHT)
             self:Rect(x + 1, y, 2, bottom - y, RULE)
             self:AddCopyBlock(node, x, y, width, bottom)
             y = bottom + 5
@@ -382,8 +385,17 @@ local function MakeCopyButton(scroll, action)
     return button
 end
 
-function Preview:UpdateCopyButton()
-    local scroll, button = self.scroll, self.copyButton
+function Preview:HideBlockButtons()
+    self.shareButton:Hide()
+    self.copyButton:Hide()
+    self.copyButton.block = nil
+end
+
+function Preview:UpdateBlockButtons()
+    local scroll, button, share = self.scroll, self.copyButton, self.shareButton
+    if share:IsMenuOpen() then
+        return
+    end
     if #self.copyBlocks > 0 and scroll:IsMouseOver() then
         local focus = GetMouseFoci()[1]
         while focus and focus ~= scroll do
@@ -394,7 +406,8 @@ function Preview:UpdateCopyButton()
             local x, y = GetCursorPosition()
             local scale = scroll:GetEffectiveScale()
             x, y = x / scale - scroll:GetLeft(), scroll:GetTop() - y / scale + offset
-            local block = button:IsShown() and button:IsMouseOver() and button.block
+            local overButton = button:IsShown() and button:IsMouseOver() or share:IsShown() and share:IsMouseOver()
+            local block = overButton and button.block
             if not block or block.bottom <= offset or block.y >= offset + height then
                 block = nil
                 -- Nested blocks are laid out before the enclosing quote.
@@ -406,18 +419,21 @@ function Preview:UpdateCopyButton()
                 end
             end
             if block then
-                local top = math.min(math.max(0, block.y - offset), height - COPY_BUTTON_SIZE)
+                local isQuote = block.node.kind == "quote"
+                local buttonsHeight = isQuote and QUOTE_BUTTON_HEIGHT or COPY_BUTTON_SIZE
+                local top = math.min(math.max(0, block.y - offset), math.max(0, height - buttonsHeight))
                 if button.block ~= block or button.top ~= top then
                     button:ClearAllPoints()
                     button:SetPoint("TOPRIGHT", scroll, "TOPLEFT", block.right, -top)
                     button.block, button.top = block, top
                 end
                 button:Show()
+                share:SetShown(isQuote)
                 return
             end
         end
     end
-    button:Hide()
+    self:HideBlockButtons()
 end
 
 local function HideTooltip(item)
@@ -584,8 +600,7 @@ function Preview:Reflow(resetScroll)
     for index, item in pairs(self.active) do
         self:Release(index, item)
     end
-    self.copyButton:Hide()
-    self.copyButton.block = nil
+    self:HideBlockButtons()
     local layout = setmetatable({
         records = {}, copyBlocks = {}, ruler = self.ruler, body = self.body, heading = self.heading, code = self.code,
         italic = self.italic,
@@ -654,11 +669,23 @@ function Preview.New(parent, openLink, saveTask, toggleTrack, showCopy)
         local text = node.kind == "code" and table.concat(node.lines, "\n") or ns.Markdown.QuoteText(node, self.bodySource)
         showCopy(node.kind, text)
     end)
+    self.shareButton = QuoteShare.Button(scroll, function()
+        local block = self.copyButton.block
+        if block and block.node.kind == "quote" then
+            return block.node
+        end
+    end)
+    self.shareButton:SetPoint("TOPRIGHT", self.copyButton, "BOTTOMRIGHT", 0, -QUOTE_BUTTON_GAP)
     scroll:EnableMouseMotion(true)
-    scroll:HookScript("OnUpdate", function() self:UpdateCopyButton() end)
-    scroll:HookScript("OnHide", function() self.copyButton:Hide() end)
+    scroll:HookScript("OnUpdate", function() self:UpdateBlockButtons() end)
+    scroll:HookScript("OnHide", function() self:HideBlockButtons() end)
     scroll:HookScript("OnShow", function() self:Visible() end)
-    scroll:HookScript("OnVerticalScroll", function() self:Visible() end)
+    scroll:HookScript("OnVerticalScroll", function()
+        if self.shareButton:IsMenuOpen() then
+            self.shareButton:CloseMenu()
+        end
+        self:Visible()
+    end)
     scroll:HookScript("OnSizeChanged", function(_, width)
         if width ~= self.width then
             self.width = width

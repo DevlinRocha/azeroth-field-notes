@@ -520,20 +520,22 @@ function Inline.Text(node)
     return node.text or string.rep(node.marker, node.count)
 end
 
-local function Flatten(nodes, out)
+local function Flatten(nodes, out, omitItemBrackets)
     for _, node in ipairs(nodes) do
         if node.children then
-            Flatten(node.children, out)
+            Flatten(node.children, out, omitItemBrackets)
         elseif node.kind == "break" or node.kind == "softbreak" then
             Append(out, " ")
+        elseif omitItemBrackets and node.kind == "itemName" then
+            Append(out, node.name)
         else
             Append(out, Inline.Text(node))
         end
     end
 end
 
-function Inline.Plain(nodes)
+function Inline.Plain(nodes, omitItemBrackets)
     local out = {}
-    Flatten(nodes, out)
+    Flatten(nodes, out, omitItemBrackets)
     return table.concat(out)
 end

@@ -11,7 +11,7 @@ function Checklists.Index(document, noteTitle)
     local function Walk(nodes, heading, parentGroup)
         for _, node in ipairs(nodes) do
             if node.kind == "heading" then
-                local text = ns.Inline.Plain(node.runs)
+                local text = ns.Inline.Plain(node.runs, true)
                 heading = text ~= "" and text or heading
             elseif node.kind == "list" then
                 local group = parentGroup
@@ -33,7 +33,7 @@ function Checklists.Index(document, noteTitle)
                 for _, item in ipairs(node.children) do
                     if item.taskOffset then
                         local anchor = item.taskOffset - 1
-                        local label = ns.Inline.Plain(item.children[1].runs):gsub("%s+", " ")
+                        local label = ns.Inline.Plain(item.children[1].runs, true):gsub("%s+", " ")
                         group.tasks[#group.tasks + 1] = {
                             text = label ~= "" and label or "Untitled task", checked = item.checked, offset = item.taskOffset,
                         }

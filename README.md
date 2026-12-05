@@ -21,7 +21,7 @@ A small Markdown notebook for **World of Warcraft: Forever 1.60.1** (interface 1
 - Press **Enter** at the end of a list item to add another at the same level, or **Shift+Enter** to add a nested item. On an empty item, either key clears the marker and leaves the cursor on that line. In ordinary text, both keys insert a line break that stays visible in **View**.
 - Press **Tab** anywhere in a list item to nest it under the preceding item. Press **Shift+Tab** to move a nested item up one level. Continuation lines and nested items move with it.
 - Search matches text across folders. Use the search box in **Recently Deleted** to search deleted notes. **Pin** keeps a note at the top of its list.
-- **Trash** moves a note to **Recently Deleted**, where it can be restored or permanently deleted. Deleting a folder sends notes from that folder and its subfolders to **Recently Deleted**. Notes restored after their folder was deleted go to **Unfiled**.
+- **Delete** moves a note to **Recently Deleted**, where it can be restored or permanently deleted. Deleting a folder sends notes from that folder and its subfolders to **Recently Deleted**. Notes restored after their folder was deleted go to **Unfiled**.
 - Drag the title bar to move the window. Drag the lower-right corner to resize it.
 
 ## Markdown

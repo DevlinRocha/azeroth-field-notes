@@ -564,7 +564,7 @@ local function SetupToolbar(self, listPanel)
     end)
     self.search = search
 
-    self.trash = Widgets.Button(frame, "Trash", 61, function() self:ChangeTrash(self.store.Trash, self.note) end)
+    self.trash = Widgets.Button(frame, "Delete", 61, function() self:ChangeTrash(self.store.Trash, self.note) end)
     self.trash:SetPoint("RIGHT", search, "LEFT", -10, -1)
     self.move = Widgets.Button(frame, "Move…", 64, function(button) self.folders:MoveNoteMenu(button, self.note) end)
     self.move:SetPoint("RIGHT", self.trash, "LEFT", -8, 0)

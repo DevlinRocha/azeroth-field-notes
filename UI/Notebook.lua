@@ -89,8 +89,11 @@ function Notebook:DrawRows()
             row.excerpt:SetText(Widgets.Literal(excerpt or ""))
             local detail = note.pinned and not note.deleted and ("Pinned  •  " .. time) or time
             local folder = self.store:GetFolder(note.folderID)
-            if folder and self.showLocations then
-                detail = detail .. "  ·  " .. folder.name
+            if note.deleted then
+                local scope = self.store:GetScope(self.store:FolderScope(note.folderID))
+                detail = scope.label .. "  ·  " .. time
+            elseif self.showLocations and (folder or not note.folderID) then
+                detail = detail .. "  ·  " .. (folder and folder.name or "Unfiled")
             end
             row.detail:SetText(Widgets.Literal(detail))
             row.selected:SetShown(note == self.note)
@@ -110,17 +113,24 @@ function Notebook:RefreshList(resetScroll, selectMatch)
     local searching = query:find("%S") ~= nil
     local folderID = not searching and type(self.view) == "number" and self.view or nil
     local folder = self.store:GetFolder(self.view)
-    local title = folder and folder.name or self.view == Store.UNFILED and "Unfiled" or "All Notes"
-    if self.inTrash then
-        title = "Recently Deleted"
-    elseif searching then
-        title = "Search Results"
+    local scopeID = not self.inTrash and Folders.ViewScope(self.store, self.view) or nil
+    local title, searchHint = "Recently Deleted", "Search Deleted Notes"
+    local scope = scopeID and self.store:GetScope(scopeID)
+    if scope then
+        local folderTitle = folder and folder.name or self.view == Store.UNFILED and "Unfiled"
+        title = searching and "Search Results" or folderTitle or ("All " .. scope.label .. " Notes")
+        searchHint = "Search " .. scope.label .. " Notes"
     end
     self.listTitle:SetText(Widgets.Literal(title))
+    if self.search.Instructions then
+        self.search.Instructions:SetText(searchHint)
+    end
     self.showLocations = folderID == nil
-    self.notes = self.store:List(self.inTrash, query, folderID)
+    self.notes = self.store:List(self.inTrash, query, folderID, scopeID)
     local count = #self.notes
-    self.listCount:SetText(("%d %s"):format(count, count == 1 and "note" or "notes"))
+    local detail = ("%d %s"):format(count, count == 1 and "note" or "notes")
+    self.listCount:SetText(scope and (detail .. "  ·  " .. scope.label) or detail)
+    self.move:SetEnabled(self.store:HasFolders())
     Widgets.SizeScroll(self.list, self.listChild, count * ROW_HEIGHT)
     if resetScroll then
         self.list:SetVerticalScroll(0)
@@ -145,10 +155,16 @@ function Notebook:FindEmptyMessage()
         return "No matching notes."
     elseif self.inTrash then
         return "No recently deleted notes."
-    elseif self.view ~= Folders.ALL then
-        return "No notes here yet."
     end
     return "Create a new note to get started."
+end
+
+local function ShowRestoreTooltip(self)
+    local scope = self.store:GetScope(self.store:FolderScope(self.note.folderID))
+    GameTooltip:SetOwner(self.restore, "ANCHOR_BOTTOM")
+    GameTooltip:SetText("Restore to " .. scope.label)
+    GameTooltip:AddLine(Widgets.Literal(self.store:RestorePath(self.note)), 0.8, 0.8, 0.8, true)
+    GameTooltip:Show()
 end
 
 function Notebook:SyncDetail(focus)
@@ -164,11 +180,13 @@ function Notebook:SyncDetail(focus)
     end
     self.mode:SetShown(editable)
     self.move:SetShown(editable)
-    self.move:SetEnabled(editable and next(self.store.data.folders) ~= nil)
     self.pin:SetShown(editable)
     self.trash:SetShown(editable)
     self.restore:SetShown(note ~= nil and note.deleted ~= nil)
     self.remove:SetShown(note ~= nil and note.deleted ~= nil)
+    if self.restore:IsShown() and GameTooltip:IsOwned(self.restore) then
+        ShowRestoreTooltip(self)
+    end
     self.mode:SetText(writing and "View" or "Edit")
     self.pin:SetText(note and note.pinned and "Unpin" or "Pin")
 
@@ -230,16 +248,23 @@ function Notebook:OpenChecklist(noteID, checklistID)
         return
     end
     self.frame:Show()
-    self:SetView(note.folderID or Folders.ALL, note)
+    self:SetView(note.folderID or Store.UNFILED, note)
     self.preview:JumpToChecklist(checklistID)
 end
 
-local function SavedView(store)
-    local view = store.data.lastFolderView
+local function AvailableView(store, view)
+    if view == Folders.TRASH then
+        return view
+    end
     if view == Store.UNFILED or store:GetFolder(view) then
         return view
     end
-    return Folders.ALL
+    local scopeID = Folders.ViewScope(store, view)
+    local scope = store:GetScope(scopeID) or store:GetScope(Store.ACCOUNT)
+    if store:HasCustomFolders(scope.id) then
+        return Folders.AllView(scope.id)
+    end
+    return Folders.UnfiledView(scope)
 end
 
 function Notebook:SelectAndReveal(preferred)
@@ -257,7 +282,10 @@ function Notebook:SelectAndReveal(preferred)
 end
 
 function Notebook:SetView(view, preferred)
-    self.view, self.inTrash = view, view == Folders.TRASH
+    view = AvailableView(self.store, view)
+    local inTrash = view == Folders.TRASH
+    self.view, self.inTrash = view, inTrash
+    self.new:SetShown(not inTrash)
     if not self.inTrash then
         self.store.data.lastFolderView = view
     end
@@ -270,12 +298,13 @@ end
 
 function Notebook:NewNote()
     if self.inTrash then
-        self:SetView(SavedView(self.store))
+        return
     end
     self.search:SetText("")
     self.search:ClearFocus()
     local folder = self.store:GetFolder(self.view)
-    self:Select(self.store:Create(folder and folder.id), true, true)
+    local scope = self.store:GetScope(Folders.ViewScope(self.store, self.view))
+    self:Select(self.store:Create(folder and folder.id or scope.unfiledFolderID), true, true)
     self:RefreshList(true)
 end
 
@@ -293,11 +322,16 @@ function Notebook:MoveNote(note, folderID)
     end
 end
 
-function Notebook:FoldersChanged(parentID)
-    if type(self.view) == "number" and self.view ~= Store.UNFILED and not self.store:GetFolder(self.view) then
-        self:SetView(parentID or Folders.ALL)
+function Notebook:FoldersChanged(parentID, scopeID)
+    local view = self.view
+    if type(view) == "number" and view ~= Store.UNFILED and not self.store:GetFolder(view) then
+        view = parentID or Folders.AllView(scopeID or Store.ACCOUNT)
+    end
+    view = AvailableView(self.store, view)
+    if view ~= self.view then
+        self:SetView(view, self.note)
     else
-        self.folders:Refresh()
+        self.folders:SetView(view)
         self:RefreshList(false, true)
     end
 end
@@ -347,15 +381,18 @@ function Notebook:ChangePin(note)
 end
 
 function Notebook:ChangeTrash(action, note)
+    local folderID = note.folderID
     action(self.store, note)
+    if note.folderID ~= folderID then
+        self.folders:Refresh()
+    end
     self:RefreshList(false, true)
 end
 
 function Notebook:ConfirmDelete()
     local note = self.note
     Widgets.Dialog(self.frame, "Delete Note", "Permanently delete this note?", nil, function()
-        self.store:Remove(note)
-        self:RefreshList(false, true)
+        self:ChangeTrash(self.store.Remove, note)
     end)
 end
 
@@ -491,9 +528,8 @@ local function SetupToolbar(self, listPanel)
     toggle:SetSize(24, 23)
     toggle:SetPoint("TOPLEFT", 15, -30)
     toggle:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-    local folder = Widgets.Button(frame, "New Folder", 96, function() self.folders:Edit() end)
-    folder:SetPoint("LEFT", toggle, "RIGHT", 6, 0)
-    local new = Widgets.Button(frame, "New Note", 83, function() self:NewNote() end)
+    self.new = Widgets.Button(frame, "New Note", 83, function() self:NewNote() end)
+    self.new:SetPoint("LEFT", toggle, "RIGHT", 6, 0)
     local paneCollapsed
 
     local function ShowFolderTooltip()
@@ -501,11 +537,22 @@ local function SetupToolbar(self, listPanel)
         GameTooltip:SetText(paneCollapsed and "Show Folders" or "Hide Folders")
         GameTooltip:Show()
     end
-    local function HideFolderTooltip(button)
+    local function HideTooltip(button)
         if GameTooltip:IsOwned(button) then
             GameTooltip:Hide()
         end
     end
+    self.new:SetScript("OnEnter", function(button)
+        local folder = self.store:GetFolder(self.view)
+        local scopeID = Folders.ViewScope(self.store, self.view)
+        local scope = self.store:GetScope(scopeID)
+        GameTooltip:SetOwner(button, "ANCHOR_BOTTOM")
+        GameTooltip:SetText(Widgets.Literal("New Note in " .. (folder and folder.name or "Unfiled")))
+        GameTooltip:AddLine("Visible " .. scope.visibility, 0.8, 0.8, 0.8)
+        GameTooltip:Show()
+    end)
+    self.new:SetScript("OnLeave", HideTooltip)
+    self.new:SetScript("OnHide", HideTooltip)
     local function UpdateFolderPane()
         local collapsed = self.store.data.folderPaneCollapsed == true or frame:GetWidth() < self.folderMinWidth
         if collapsed == paneCollapsed then
@@ -521,9 +568,7 @@ local function SetupToolbar(self, listPanel)
             listPanel:SetPoint("TOPLEFT", folders, "TOPRIGHT", 1, 0)
             listPanel:SetPoint("BOTTOMLEFT", folders, "BOTTOMRIGHT", 1, 0)
         end
-        new:SetPoint("BOTTOMLEFT", listPanel, "TOPLEFT", collapsed and 36 or 8, 7 + self.toolbarOffset)
         folders:SetShown(not collapsed)
-        folder:SetShown(not collapsed)
         local texture = "Interface\\Buttons\\UI-SpellbookIcon-" .. (collapsed and "NextPage-" or "PrevPage-")
         toggle:SetNormalTexture(texture .. "Up")
         toggle:SetPushedTexture(texture .. "Down")
@@ -532,8 +577,8 @@ local function SetupToolbar(self, listPanel)
         end
     end
     toggle:SetScript("OnEnter", ShowFolderTooltip)
-    toggle:SetScript("OnLeave", HideFolderTooltip)
-    toggle:SetScript("OnHide", HideFolderTooltip)
+    toggle:SetScript("OnLeave", HideTooltip)
+    toggle:SetScript("OnHide", HideTooltip)
     toggle:SetScript("OnClick", function()
         self.store.data.folderPaneCollapsed = not paneCollapsed
         if paneCollapsed and frame:GetWidth() < self.folderMinWidth then
@@ -573,10 +618,13 @@ local function SetupToolbar(self, listPanel)
     self.mode = Widgets.Button(frame, "Edit", 58, function() self:ChangeMode() end)
     self.mode:SetPoint("RIGHT", self.pin, "LEFT", -4, 0)
 
-    self.remove = Widgets.Button(frame, "Delete…", 75, function() self:ConfirmDelete() end)
+    self.remove = Widgets.Button(frame, "Delete Permanently…", 138, function() self:ConfirmDelete() end)
     self.remove:SetPoint("RIGHT", search, "LEFT", -10, -1)
     self.restore = Widgets.Button(frame, "Restore", 75, function() self:ChangeTrash(self.store.Restore, self.note) end)
     self.restore:SetPoint("RIGHT", self.remove, "LEFT", -8, 0)
+    self.restore:SetScript("OnEnter", function() ShowRestoreTooltip(self) end)
+    self.restore:SetScript("OnLeave", HideTooltip)
+    self.restore:SetScript("OnHide", HideTooltip)
 end
 
 local function SetupWindow(self)
@@ -676,7 +724,7 @@ function Notebook.New(store, tracking, tracker)
     end)
     ArrangeScroll(self.preview.scroll, pane, 6)
     SetupEditor(self, pane)
-    self:SetView(SavedView(store))
+    self:SetView(store.data.lastFolderView)
     return self
 end
 

@@ -79,6 +79,18 @@ function AzerothFieldNotes_Toggle()
     GetNotebook():Toggle()
 end
 
+local function LoadCharacter()
+    if store:SetCharacter(UnitGUID("player")) then
+        events:UnregisterEvent("PLAYER_ENTERING_WORLD")
+        if tracking then
+            tracking:Notify()
+        end
+        if notebook then
+            notebook:FoldersChanged()
+        end
+    end
+end
+
 SLASH_AZEROTHFIELDNOTES1 = "/fieldnotes"
 SLASH_AZEROTHFIELDNOTES2 = "/afn"
 SLASH_AZEROTHFIELDNOTES3 = "/fn"
@@ -95,6 +107,8 @@ events:SetScript("OnEvent", function(self, event, loaded)
                 store:Write(store:Create(), STARTER_NOTE)
             end
             AzerothFieldNotesDB = store.data
+            self:RegisterEvent("PLAYER_ENTERING_WORLD")
+            LoadCharacter()
             tracking = ns.Tracking.New(store)
             tracker = ns.ObjectiveTracker.New(tracking, function(noteID, checklistID)
                 GetNotebook():OpenChecklist(noteID, checklistID)
@@ -106,7 +120,12 @@ events:SetScript("OnEvent", function(self, event, loaded)
             self:RegisterEvent("PLAYER_LOGIN")
             self:RegisterEvent("UPDATE_BINDINGS")
         end
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        LoadCharacter()
     else
+        if event == "PLAYER_LOGIN" then
+            LoadCharacter()
+        end
         UpdateShortcut()
     end
 end)

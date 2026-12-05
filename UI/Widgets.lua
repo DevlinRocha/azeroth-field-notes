@@ -133,7 +133,7 @@ local function AddCopyBox(frame)
     frame.copyScroll, frame.copyEdit = scroll, edit
 end
 
-function Widgets.Dialog(parent, title, prompt, text, action, multiline)
+function Widgets.Dialog(parent, title, prompt, text, action, multiline, accept)
     parent.noteDialog = parent.noteDialog or MakeDialog(parent)
     local frame = parent.noteDialog
     if multiline and not frame.copyEdit then
@@ -147,7 +147,7 @@ function Widgets.Dialog(parent, title, prompt, text, action, multiline)
         frame.copyScroll:SetShown(multiline == true)
     end
     frame.accept:SetShown(action ~= nil)
-    frame.accept:SetText(DELETE)
+    frame.accept:SetText(accept or DELETE)
     frame.cancel:SetText(action and CANCEL or CLOSE)
     frame.action, frame.submit = action, nil
     frame.edit:SetMaxLetters(0)

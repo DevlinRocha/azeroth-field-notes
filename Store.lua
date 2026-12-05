@@ -3,7 +3,10 @@ local _, ns = ...
 local Store = {}
 Store.__index = Store
 Store.UNFILED = 0
+Store.ACCOUNT = "account"
 ns.Store = Store
+
+local RECOVERED_NOTES = "Recovered Notes"
 
 -- EditBox uses doubled pipes and backslashes. Store note bodies as Markdown.
 function Store.EncodeEditorText(text)
@@ -67,6 +70,40 @@ local function InFolder(folders, folderID, ancestorID)
     return false
 end
 
+-- The root owns the entire branch. Moving a folder changes its descendants' visibility too.
+local function FolderScope(folders, id)
+    local folder = folders[id]
+    while folder and folder.parentID do
+        folder = folders[folder.parentID]
+    end
+    return folder and folder.scopeID or Store.ACCOUNT
+end
+
+local function FindSibling(data, name, parentID, scopeID, except)
+    local folded = ns.Unicode.Fold(name)
+    for _, folder in pairs(data.folders) do
+        if folder ~= except and not folder.deleted and not folder.unfiled and folder.parentID == parentID
+            and (parentID or folder.scopeID == scopeID) and ns.Unicode.Fold(folder.name) == folded then
+            return folder
+        end
+    end
+end
+
+local function NewFolder(data, name, parentID, scopeID)
+    local id = data.nextFolderID
+    local folder = { id = id, name = name, parentID = parentID }
+    if not parentID then
+        folder.scopeID = scopeID
+    end
+    data.nextFolderID = id + 1
+    data.folders[id] = folder
+    return folder
+end
+
+local function RecoveryFolder(data, scopeID)
+    return FindSibling(data, RECOVERED_NOTES, nil, scopeID) or NewFolder(data, RECOVERED_NOTES, nil, scopeID)
+end
+
 local function LoadFolders(data)
     local folders = type(data.folders) == "table" and data.folders or {}
     local nextID = math.max(1, math.floor(tonumber(data.nextFolderID) or 1))
@@ -76,12 +113,24 @@ local function LoadFolders(data)
             folders[id] = nil
         else
             folder.id = id
+            folder.deleted = folder.deleted == true or nil
+            folder.unfiled = folder.unfiled == true and not folder.deleted
+                and type(folder.scopeID) == "string" and folder.scopeID ~= Store.ACCOUNT or nil
             nextID = math.max(nextID, id + 1)
         end
     end
     for id, folder in pairs(folders) do
-        if not folders[folder.parentID] or InFolder(folders, folder.parentID, id) then
+        local parent = folders[folder.parentID]
+        if folder.deleted or folder.unfiled or not parent or parent.deleted or parent.unfiled
+            or InFolder(folders, folder.parentID, id) then
             folder.parentID = nil
+        end
+    end
+    for _, folder in pairs(folders) do
+        if folder.parentID then
+            folder.scopeID = nil
+        elseif type(folder.scopeID) ~= "string" then
+            folder.scopeID = Store.ACCOUNT
         end
     end
     data.folders, data.nextFolderID = folders, nextID
@@ -90,6 +139,12 @@ end
 function Store.Open(data, clock)
     data = type(data) == "table" and data or {}
     LoadFolders(data)
+    local accountView = tonumber(data.version) == 4 and type(data.scopeViews) == "table" and data.scopeViews[Store.ACCOUNT]
+    if type(accountView) == "table" then
+        data.collapsedFolders = accountView.collapsedFolders
+        data.lastFolderView, data.lastNote = accountView.lastFolderView, accountView.lastNote
+    end
+    data.scopeViews, data.lastScopes = nil, nil
     data.collapsedFolders = type(data.collapsedFolders) == "table" and data.collapsedFolders or {}
     data.notes = type(data.notes) == "table" and data.notes or {}
     local migrateEditorText = tonumber(data.version) == 1
@@ -104,6 +159,12 @@ function Store.Open(data, clock)
             if not data.folders[note.folderID] then
                 note.folderID = nil
             end
+            -- A previous development build allowed unfiled character notes.
+            if type(note.scopeID) == "string" and note.scopeID ~= Store.ACCOUNT
+                and FolderScope(data.folders, note.folderID) ~= note.scopeID then
+                note.folderID = RecoveryFolder(data, note.scopeID).id
+            end
+            note.scopeID = nil
             if migrateEditorText then
                 MigrateEditorText(note)
             end
@@ -114,17 +175,60 @@ function Store.Open(data, clock)
         nextID = math.max(nextID, id + 1)
     end
     data.nextID = nextID
-    data.version = 3
-    return setmetatable({ data = data, clock = clock, summaries = {} }, Store)
+    data.version = 6
+    local scopes = {
+        { id = Store.ACCOUNT, label = "Account", visibility = "to all characters on this account" },
+    }
+    return setmetatable({ data = data, clock = clock, summaries = {}, scopes = scopes }, Store)
+end
+
+function Store:SetCharacter(guid)
+    if type(guid) == "string" and guid ~= "" and not self.characterScopeID then
+        self.characterScopeID = "character:" .. guid
+        local unfiled
+        for _, folder in pairs(self.data.folders) do
+            if folder.scopeID == self.characterScopeID and folder.unfiled then
+                unfiled = folder
+                break
+            end
+        end
+        if not unfiled then
+            unfiled = NewFolder(self.data, "Unfiled", nil, self.characterScopeID)
+            unfiled.unfiled = true
+        end
+        self.scopes[#self.scopes + 1] = {
+            id = self.characterScopeID, label = "Character", visibility = "only on this character",
+            unfiledFolderID = unfiled.id,
+        }
+        return true
+    end
+end
+
+function Store:GetScope(scopeID)
+    for _, scope in ipairs(self.scopes) do
+        if scope.id == scopeID then
+            return scope
+        end
+    end
+end
+
+function Store:FolderScope(id)
+    return FolderScope(self.data.folders, id)
 end
 
 function Store:Get(id)
-    return id and self.data.notes[id]
+    local note = id and self.data.notes[id]
+    if note and self:GetScope(self:FolderScope(note.folderID)) then
+        return note
+    end
 end
 
 function Store:Create(folderID)
+    if folderID and not self:GetFolder(folderID) then
+        return
+    end
     local id = self.data.nextID
-    local note = { id = id, body = "", updated = self.clock(), pinned = false, folderID = self:GetFolder(folderID) and folderID }
+    local note = { id = id, body = "", updated = self.clock(), pinned = false, folderID = folderID }
     self.data.nextID = id + 1
     self.data.notes[id] = note
     return note
@@ -139,16 +243,40 @@ function Store:Duplicate(note)
 end
 
 function Store:GetFolder(id)
-    return id and self.data.folders[id]
+    local folder = id and self.data.folders[id]
+    if folder and not folder.deleted and self:GetScope(self:FolderScope(id)) then
+        return folder
+    end
+end
+
+function Store:HasFolders()
+    for id in pairs(self.data.folders) do
+        if self:GetFolder(id) then
+            return true
+        end
+    end
+    return false
+end
+
+function Store:HasCustomFolders(scopeID)
+    for _, folder in pairs(self.data.folders) do
+        if folder.scopeID == scopeID and not folder.unfiled and not folder.deleted then
+            return true
+        end
+    end
+    return false
 end
 
 function Store:FolderTree()
     local children, names = {}, {}
-    for id, folder in pairs(self.data.folders) do
-        local parent = folder.parentID or Store.UNFILED
-        children[parent] = children[parent] or {}
-        table.insert(children[parent], folder)
-        names[id] = ns.Unicode.Fold(folder.name)
+    for id in pairs(self.data.folders) do
+        local folder = self:GetFolder(id)
+        if folder and not folder.unfiled then
+            local parent = folder.parentID or folder.scopeID
+            children[parent] = children[parent] or {}
+            table.insert(children[parent], folder)
+            names[id] = ns.Unicode.Fold(folder.name)
+        end
     end
     for _, siblings in pairs(children) do
         table.sort(siblings, function(a, b)
@@ -171,52 +299,60 @@ function Store:FolderPath(id)
     return #names > 0 and table.concat(names, " › ") or "Unfiled"
 end
 
-local function NameInUse(store, name, parentID, except)
-    local folded = ns.Unicode.Fold(name)
-    for _, folder in pairs(store.data.folders) do
-        if folder ~= except and folder.parentID == parentID and ns.Unicode.Fold(folder.name) == folded then
-            return true
-        end
+function Store:RestorePath(note)
+    local folder = self.data.folders[note.folderID]
+    if folder and folder.deleted then
+        return RECOVERED_NOTES
     end
-    return false
+    return self:FolderPath(note.folderID)
 end
 
-function Store:SaveFolder(name, parentID, folder)
+function Store:SaveFolder(name, parentID, folder, scopeID)
     if folder then
-        if self:GetFolder(folder.id) ~= folder then
+        if self:GetFolder(folder.id) ~= folder or folder.unfiled then
             return nil, "This folder is no longer available."
         end
         parentID = folder.parentID
-    elseif parentID and not self:GetFolder(parentID) then
-        return nil, "The parent folder is no longer available."
+        scopeID = self:FolderScope(folder.id)
+    elseif parentID then
+        local parent = self:GetFolder(parentID)
+        if not parent or parent.unfiled then
+            return nil, "The parent folder is no longer available."
+        end
+    end
+    scopeID = parentID and self:FolderScope(parentID) or scopeID or Store.ACCOUNT
+    if not self:GetScope(scopeID) then
+        return nil, "This folder location is no longer available."
     end
     name = Trim(name)
     if name == "" or name:find("%c") then
         return nil, "Enter a folder name."
     end
-    if NameInUse(self, name, parentID, folder) then
+    if FindSibling(self.data, name, parentID, scopeID, folder) then
         return nil, "That name is already in use at this level."
     end
-    if not folder then
-        local id = self.data.nextFolderID
-        folder = { id = id, parentID = parentID }
-        self.data.nextFolderID = id + 1
-        self.data.folders[id] = folder
-    end
+    folder = folder or NewFolder(self.data, name, parentID, scopeID)
     folder.name = name
     return folder
 end
 
-function Store:CanMoveFolder(folder, parentID)
-    return self:GetFolder(folder.id) == folder and parentID ~= folder.parentID
-        and (not parentID or self:GetFolder(parentID) ~= nil)
+function Store:CanMoveFolder(folder, parentID, scopeID)
+    local currentScope = self:FolderScope(folder.id)
+    local parent = self:GetFolder(parentID)
+    scopeID = parent and self:FolderScope(parentID) or scopeID or currentScope
+    return self:GetFolder(folder.id) == folder and not folder.unfiled
+        and (parentID ~= folder.parentID or scopeID ~= currentScope)
+        and self:GetScope(scopeID) ~= nil
+        and (not parentID or (parent and not parent.unfiled))
         and not InFolder(self.data.folders, parentID, folder.id)
-        and not NameInUse(self, folder.name, parentID, folder)
+        and not FindSibling(self.data, folder.name, parentID, scopeID, folder)
 end
 
-function Store:MoveFolder(folder, parentID)
-    if self:CanMoveFolder(folder, parentID) then
+function Store:MoveFolder(folder, parentID, scopeID)
+    if self:CanMoveFolder(folder, parentID, scopeID) then
+        local rootScope = scopeID or self:FolderScope(folder.id)
         folder.parentID = parentID
+        folder.scopeID = not parentID and rootScope or nil
         return true
     end
 end
@@ -230,32 +366,41 @@ function Store:MoveNote(note, folderID)
 end
 
 function Store:DeleteFolder(folder)
-    if self:GetFolder(folder.id) ~= folder then
+    if self:GetFolder(folder.id) ~= folder or folder.unfiled then
         return
     end
     local removed = {}
+    local scopeID = self:FolderScope(folder.id)
     for id in pairs(self.data.folders) do
         if InFolder(self.data.folders, id, folder.id) then
             removed[id] = true
         end
     end
-    for id in pairs(removed) do
-        self.data.folders[id] = nil
-        self.data.collapsedFolders[id] = nil
-    end
+    local retainsTrash = false
     for _, note in pairs(self.data.notes) do
         if removed[note.folderID] then
-            note.folderID = nil
+            note.folderID = scopeID ~= Store.ACCOUNT and folder.id or nil
+            retainsTrash = retainsTrash or note.folderID ~= nil
             if not note.deleted then
                 self:Trash(note)
             end
         end
     end
+    for id in pairs(removed) do
+        self.data.collapsedFolders[id] = nil
+        if not retainsTrash or id ~= folder.id then
+            self.data.folders[id] = nil
+        end
+    end
+    if retainsTrash then
+        -- Keep a hidden folder for its trashed notes until the last one is restored or removed.
+        folder.parentID, folder.scopeID, folder.deleted = nil, scopeID, true
+    end
     return true
 end
 
 function Store:Write(note, body)
-    if note.deleted or note.body == body then
+    if self:Get(note.id) ~= note or note.deleted or note.body == body then
         return
     end
     local previous = note.body
@@ -272,25 +417,48 @@ function Store:Notify(note, previous)
 end
 
 function Store:Pin(note)
-    if not note.deleted then
+    if self:Get(note.id) == note and not note.deleted then
         note.pinned = not note.pinned
     end
 end
 
 function Store:Trash(note)
-    note.deleted = self.clock()
-    self:Notify(note)
+    if self:Get(note.id) == note and not note.deleted then
+        note.deleted = self.clock()
+        self:Notify(note)
+    end
+end
+
+local function ReleaseTrashFolder(data, folderID)
+    local folder = data.folders[folderID]
+    if folder and folder.deleted then
+        for _, note in pairs(data.notes) do
+            if note.folderID == folderID then
+                return
+            end
+        end
+        data.folders[folderID] = nil
+    end
 end
 
 function Store:Restore(note)
-    note.deleted = nil
-    self:Notify(note)
+    if self:Get(note.id) == note and note.deleted then
+        local folderID = note.folderID
+        local folder = self.data.folders[folderID]
+        if folder and folder.deleted then
+            note.folderID = RecoveryFolder(self.data, self:FolderScope(folderID)).id
+            ReleaseTrashFolder(self.data, folderID)
+        end
+        note.deleted = nil
+        self:Notify(note)
+    end
 end
 
 function Store:Remove(note)
-    if note.deleted then
+    if self:Get(note.id) == note and note.deleted then
         self.data.notes[note.id] = nil
         self.summaries[note.id] = nil
+        ReleaseTrashFolder(self.data, note.folderID)
         self:Notify(note)
     end
 end
@@ -336,12 +504,14 @@ local function RecentFirst(a, b)
     return a.id > b.id
 end
 
-function Store:List(inTrash, query, folderID)
+function Store:List(inTrash, query, folderID, scopeID)
     local Fold = ns.Unicode.Fold
     query = Fold(Trim(query))
     local results = {}
     for _, note in pairs(self.data.notes) do
-        if (note.deleted ~= nil) == inTrash and (not folderID or (note.folderID or Store.UNFILED) == folderID) then
+        local scope = self:FolderScope(note.folderID)
+        if (note.deleted ~= nil) == inTrash and (not folderID or (note.folderID or Store.UNFILED) == folderID)
+            and (not scopeID or scope == scopeID) and self:GetScope(scope) then
             local matches = query == "" or Fold(note.body):find(query, 1, true)
             if not matches then
                 local title = self:Summary(note)

@@ -64,12 +64,16 @@ function Folders:Destinations(menu, rootTitle, enabled, move)
     end)
 end
 
-function Folders:NoteMenu(owner, note)
+function Folders:NoteDestinations(menu, note)
+    self:Destinations(menu, "Unfiled", function(id) return id ~= note.folderID end,
+        function(id) self.notebook:MoveNote(note, id) end)
+end
+
+function Folders:MoveNoteMenu(owner, note)
     if note and not note.deleted then
         MenuUtil.CreateContextMenu(owner, function(_, menu)
             menu:CreateTitle("Move Note To")
-            self:Destinations(menu, "Unfiled", function(id) return id ~= note.folderID end,
-                function(id) self.notebook:MoveNote(note, id) end)
+            self:NoteDestinations(menu, note)
         end)
     end
 end

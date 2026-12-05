@@ -48,7 +48,7 @@ local function Row(self)
     row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     row:SetScript("OnClick", function(button, mouseButton)
         if mouseButton == "RightButton" then
-            self.folders:NoteMenu(button, button.note)
+            self:NoteMenu(button, button.note)
         else
             self:SelectFromList(button.note)
         end
@@ -210,6 +210,20 @@ function Notebook:SelectFromList(note)
     end
 end
 
+function Notebook:NoteMenu(owner, note)
+    if not note or note.deleted then
+        return
+    end
+    MenuUtil.CreateContextMenu(owner, function(_, menu)
+        menu:CreateButton(note.pinned and "Unpin" or "Pin", function() self:ChangePin(note) end)
+        menu:CreateButton("New Note", function() self:NewNote() end)
+        menu:CreateButton("Duplicate Note", function() self:DuplicateNote(note) end)
+        self.folders:NoteDestinations(menu:CreateButton("Move Note To"), note)
+        menu:CreateDivider()
+        menu:CreateButton("Delete", function() self:ChangeTrash(self.store.Trash, note) end)
+    end)
+end
+
 function Notebook:OpenChecklist(noteID, checklistID)
     local note = self.store:Get(noteID)
     if not note or note.deleted then
@@ -228,6 +242,20 @@ local function SavedView(store)
     return Folders.ALL
 end
 
+function Notebook:SelectAndReveal(preferred)
+    for index, note in ipairs(self.notes) do
+        if note == preferred then
+            self:Select(note)
+            local offset = self.list:GetVerticalScroll()
+            local top = (index - 1) * ROW_HEIGHT
+            local desired = math.min(top, math.max(offset, top + ROW_HEIGHT - self.list:GetHeight()))
+            self.list:SetVerticalScroll(math.min(desired, self.list:GetVerticalScrollRange()))
+            return
+        end
+    end
+    self:Select(self.notes[1])
+end
+
 function Notebook:SetView(view, preferred)
     self.view, self.inTrash = view, view == Folders.TRASH
     if not self.inTrash then
@@ -237,16 +265,7 @@ function Notebook:SetView(view, preferred)
     self.search:ClearFocus()
     self.folders:SetView(view)
     self:RefreshList(true)
-    local active = preferred or (not self.inTrash and self.store:Get(self.store.data.lastNote))
-    for index, note in ipairs(self.notes) do
-        if note == active then
-            self:Select(note)
-            self.list:SetVerticalScroll(math.min(self.list:GetVerticalScrollRange(),
-                math.max(0, index * ROW_HEIGHT - self.list:GetHeight())))
-            return
-        end
-    end
-    self:Select(self.notes[1])
+    self:SelectAndReveal(preferred or (not self.inTrash and self.store:Get(self.store.data.lastNote)))
 end
 
 function Notebook:NewNote()
@@ -258,6 +277,14 @@ function Notebook:NewNote()
     local folder = self.store:GetFolder(self.view)
     self:Select(self.store:Create(folder and folder.id), true, true)
     self:RefreshList(true)
+end
+
+function Notebook:DuplicateNote(note)
+    local copy = self.store:Duplicate(note)
+    if copy then
+        self:RefreshList()
+        self:SelectAndReveal(copy)
+    end
 end
 
 function Notebook:MoveNote(note, folderID)
@@ -311,17 +338,17 @@ function Notebook:TrackedTaskChanged(note)
     end
 end
 
-function Notebook:ChangePin()
-    self.store:Pin(self.note)
-    self.pin:SetText(self.note.pinned and "Unpin" or "Pin")
+function Notebook:ChangePin(note)
+    self.store:Pin(note)
+    if note == self.note then
+        self.pin:SetText(note.pinned and "Unpin" or "Pin")
+    end
     self:RefreshList()
 end
 
-function Notebook:ChangeTrash(action)
-    local note = self.note
+function Notebook:ChangeTrash(action, note)
     action(self.store, note)
-    self:RefreshList()
-    self:Select(self.notes[1])
+    self:RefreshList(false, true)
 end
 
 function Notebook:ConfirmDelete()
@@ -537,18 +564,18 @@ local function SetupToolbar(self, listPanel)
     end)
     self.search = search
 
-    self.trash = Widgets.Button(frame, "Trash", 61, function() self:ChangeTrash(self.store.Trash) end)
+    self.trash = Widgets.Button(frame, "Trash", 61, function() self:ChangeTrash(self.store.Trash, self.note) end)
     self.trash:SetPoint("RIGHT", search, "LEFT", -10, -1)
-    self.move = Widgets.Button(frame, "Move…", 64, function(button) self.folders:NoteMenu(button, self.note) end)
+    self.move = Widgets.Button(frame, "Move…", 64, function(button) self.folders:MoveNoteMenu(button, self.note) end)
     self.move:SetPoint("RIGHT", self.trash, "LEFT", -8, 0)
-    self.pin = Widgets.Button(frame, "Pin", 55, function() self:ChangePin() end)
+    self.pin = Widgets.Button(frame, "Pin", 55, function() self:ChangePin(self.note) end)
     self.pin:SetPoint("RIGHT", self.move, "LEFT", -4, 0)
     self.mode = Widgets.Button(frame, "Edit", 58, function() self:ChangeMode() end)
     self.mode:SetPoint("RIGHT", self.pin, "LEFT", -4, 0)
 
     self.remove = Widgets.Button(frame, "Delete…", 75, function() self:ConfirmDelete() end)
     self.remove:SetPoint("RIGHT", search, "LEFT", -10, -1)
-    self.restore = Widgets.Button(frame, "Restore", 75, function() self:ChangeTrash(self.store.Restore) end)
+    self.restore = Widgets.Button(frame, "Restore", 75, function() self:ChangeTrash(self.store.Restore, self.note) end)
     self.restore:SetPoint("RIGHT", self.remove, "LEFT", -8, 0)
 end
 

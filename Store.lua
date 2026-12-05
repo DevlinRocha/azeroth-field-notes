@@ -130,6 +130,14 @@ function Store:Create(folderID)
     return note
 end
 
+function Store:Duplicate(note)
+    if self:Get(note.id) == note and not note.deleted then
+        local copy = self:Create(note.folderID)
+        copy.body = note.body
+        return copy
+    end
+end
+
 function Store:GetFolder(id)
     return id and self.data.folders[id]
 end

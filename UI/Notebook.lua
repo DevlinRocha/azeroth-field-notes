@@ -8,6 +8,8 @@ ns.Notebook = Notebook
 
 local NAME = "AzerothFieldNotesFrame"
 local ROW_HEIGHT = 54
+local MIN_WINDOW_WIDTH = 660
+local MIN_FOLDER_WIDTH = 790
 
 local function Row(self)
     local row = CreateFrame("Button", nil, self.listChild)
@@ -465,10 +467,11 @@ local function SetupToolbar(self, listPanel)
     local folder = Widgets.Button(frame, "New Folder", 96, function() self.folders:Edit() end)
     folder:SetPoint("LEFT", toggle, "RIGHT", 6, 0)
     local new = Widgets.Button(frame, "New Note", 83, function() self:NewNote() end)
+    local paneCollapsed
 
     local function ShowFolderTooltip()
         GameTooltip:SetOwner(toggle, "ANCHOR_RIGHT")
-        GameTooltip:SetText(self.store.data.folderPaneCollapsed and "Show Folders" or "Hide Folders")
+        GameTooltip:SetText(paneCollapsed and "Show Folders" or "Hide Folders")
         GameTooltip:Show()
     end
     local function HideFolderTooltip(button)
@@ -476,9 +479,13 @@ local function SetupToolbar(self, listPanel)
             GameTooltip:Hide()
         end
     end
-    local function SetFolderPaneCollapsed(collapsed)
+    local function UpdateFolderPane()
+        local collapsed = self.store.data.folderPaneCollapsed == true or frame:GetWidth() < self.folderMinWidth
+        if collapsed == paneCollapsed then
+            return
+        end
+        paneCollapsed = collapsed
         local folders = self.folders.frame
-        self.store.data.folderPaneCollapsed = collapsed
         listPanel:ClearAllPoints()
         if collapsed then
             listPanel:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", 2, -1)
@@ -493,17 +500,23 @@ local function SetupToolbar(self, listPanel)
         local texture = "Interface\\Buttons\\UI-SpellbookIcon-" .. (collapsed and "NextPage-" or "PrevPage-")
         toggle:SetNormalTexture(texture .. "Up")
         toggle:SetPushedTexture(texture .. "Down")
+        if GameTooltip:IsOwned(toggle) then
+            ShowFolderTooltip()
+        end
     end
     toggle:SetScript("OnEnter", ShowFolderTooltip)
     toggle:SetScript("OnLeave", HideFolderTooltip)
     toggle:SetScript("OnHide", HideFolderTooltip)
     toggle:SetScript("OnClick", function()
-        SetFolderPaneCollapsed(not self.store.data.folderPaneCollapsed)
-        if GameTooltip:IsOwned(toggle) then
-            ShowFolderTooltip()
+        self.store.data.folderPaneCollapsed = not paneCollapsed
+        if paneCollapsed and frame:GetWidth() < self.folderMinWidth then
+            frame:SetWidth(self.folderMinWidth)
+            self:StoreGeometry()
         end
+        UpdateFolderPane()
     end)
-    SetFolderPaneCollapsed(self.store.data.folderPaneCollapsed == true)
+    frame:HookScript("OnSizeChanged", UpdateFolderPane)
+    UpdateFolderPane()
 
     local search = CreateFrame("EditBox", "AzerothFieldNotesSearch", frame, "SearchBoxTemplate")
     search:ClearAllPoints()
@@ -544,8 +557,9 @@ local function SetupWindow(self)
     local saved = self.store.data.window
     saved = type(saved) == "table" and saved or {}
     local maxWidth, maxHeight = math.max(550, UIParent:GetWidth() - 20), math.max(330, UIParent:GetHeight() - 20)
-    local minWidth, minHeight = math.min(790, maxWidth), math.min(380, maxHeight)
-    self.toolbarOffset = minWidth < 790 and 27 or 0
+    local minWidth, minHeight = math.min(MIN_WINDOW_WIDTH, maxWidth), math.min(380, maxHeight)
+    self.folderMinWidth = math.min(MIN_FOLDER_WIDTH, maxWidth)
+    self.toolbarOffset = maxWidth < MIN_FOLDER_WIDTH and 27 or 0
     frame:Hide()
     frame:SetTitle("Azeroth Field Notes")
     if self.toolbarOffset > 0 then

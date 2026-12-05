@@ -166,8 +166,8 @@ end
 
 function Tracking:Rows()
     local rows = {}
-    for _, note in pairs(self.notes) do
-        if not note.deleted then
+    for id, note in pairs(self.notes) do
+        if not note.deleted and self.store:Get(id) == note then
             local _, groups = self:Read(note)
             for _, group in ipairs(groups) do
                 if group.trackID then

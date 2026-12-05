@@ -1,6 +1,6 @@
 # Azeroth Field Notes
 
-A small Markdown notebook for **World of Warcraft: Forever 1.60.1** (interface 16001). The game supplies the window frame, scroll bars, search box, and buttons. Notes are stored through WoW SavedVariables and are shared across characters on the same account and installation.
+A small Markdown notebook for **World of Warcraft: Forever 1.60.1** (interface 16001). The game supplies the window frame, scroll bars, search box, and buttons. WoW SavedVariables store notes and folders on the current installation.
 
 ## Install
 
@@ -13,15 +13,19 @@ A small Markdown notebook for **World of Warcraft: Forever 1.60.1** (interface 1
 ## Use
 
 - New installations start with **Elwynn Field Journal**, an editable note that shows what Markdown can do.
-- Browse **All Notes**, **Unfiled**, and your folders in the sidebar. Existing notes start in **Unfiled** and also appear in **All Notes**. Click **New Folder** to add a top-level folder. Right-click a folder or use its **…** menu to create a subfolder, rename it, move it, or delete it. Use the plus and minus buttons to expand or collapse branches.
+- **Account** is shared across your characters. **Character** is for the character you're playing. Each section has its own **Unfiled** for notes you haven't put in a custom folder.
+- Once a section has a custom folder, **All Account Notes** or **All Character Notes** brings together its filed and unfiled notes.
+- Click **+** beside either heading to create a folder there. Click the heading to collapse or expand its contents. Search matches notes across the selected section's folders.
+- Use a folder’s **…** menu or right-click it to create a subfolder, rename it, move it, or delete it. To change who can see it, choose **Move Folder To**, then **Account Folders** or **Character Folders**. You can also drag a folder onto either heading. When you move a folder between sections, its subfolders and notes follow it.
 - Click the arrow at the upper left to hide or show the folder sidebar. The notebook remembers your preference and keeps the selected folder open. Drag the window narrower to temporarily hide an open sidebar, and widen it to bring the sidebar back. Clicking the arrow to show folders widens the window if needed.
-- **New Note** opens a blank editor in the selected folder. The first content line supplies the note's title. To file an existing note, drag it onto a folder or use **Move…**. Drag folders onto other folders to nest them, or onto **All Notes** to move them to the top level.
+- **New Note** opens a blank editor in the selected folder. From a section's **All Notes** view or its **Unfiled** row, it saves the new note to that section's **Unfiled**. The first content line supplies the note's title. To file a note, drag it onto a folder or use **Move…**. Drag folders onto other folders to nest them.
 - **Edit** shows the Markdown with item links displayed as compact blue names. **View** displays the formatted note. Edits autosave through the game's regular save cycle on logout or UI reload.
 - To link an item, place the cursor in the note editor and **Shift-click** the item in your bags, on your character, or in chat. You can also type an exact item name like `[Runecloth]`. **View** links the name when WoW has that item in its local cache. Hover for the tooltip or click to keep the details open.
 - Press **Enter** at the end of a list item to add another at the same level, or **Shift+Enter** to add a nested item. On an empty item, either key clears the marker and leaves the cursor on that line. In ordinary text, both keys insert a line break that stays visible in **View**.
 - Press **Tab** anywhere in a list item to nest it under the preceding item. Press **Shift+Tab** to move a nested item up one level. Continuation lines and nested items move with it.
-- Search matches text across folders. Use the search box in **Recently Deleted** to search deleted notes. **Pin** keeps a note at the top of its list.
-- **Delete** moves a note to **Recently Deleted**, where it can be restored or permanently deleted. Deleting a folder sends notes from that folder and its subfolders to **Recently Deleted**. Notes restored after their folder was deleted go to **Unfiled**.
+- **Pin** keeps a note at the top of its list.
+- **Recently Deleted** stays at the bottom of the sidebar. It shows deleted account notes and deleted notes for your current character together, with **Account** or **Character** on each note. Search covers both. Hover over **Restore** to see where the selected note will go.
+- Deleting a folder also sends its notes and subfolders' notes to **Recently Deleted**. Notes restored from a deleted account folder go to **Unfiled**. Notes restored from a deleted character folder go to **Recovered Notes** under **Character**.
 - Drag the title bar to move the window. Drag the lower-right corner to resize it.
 
 ## Markdown

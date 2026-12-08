@@ -93,6 +93,9 @@ events:SetScript("OnEvent", function(self, event, loaded)
             end
             AzerothFieldNotesDB = store.data
             settingsCategory = ns.Settings.RegisterNative(store.data.settings, function(key)
+                if tracker and key == "hideCompletedTrackerItems" then
+                    tracker:QueueRefresh(0)
+                end
                 if notebook then
                     notebook:SettingChanged(key)
                 end
@@ -100,7 +103,7 @@ events:SetScript("OnEvent", function(self, event, loaded)
             self:RegisterEvent("PLAYER_ENTERING_WORLD")
             LoadCharacter()
             tracking = ns.Tracking.New(store)
-            tracker = ns.ObjectiveTracker.New(tracking, function(noteID, checklistID)
+            tracker = ns.ObjectiveTracker.New(tracking, store.data.settings, function(noteID, checklistID)
                 GetNotebook():OpenChecklist(noteID, checklistID)
             end, function(note)
                 if notebook then

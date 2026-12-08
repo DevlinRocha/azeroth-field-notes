@@ -67,16 +67,19 @@ local function AddChecklist(tracker, module, row)
     block:SetHeader(ChecklistHeader(row))
 
     if not module:IsCollapsed() then
+        local hideCompleted = tracker.preferences.hideCompletedTrackerItems
         for index, task in ipairs(row.tasks) do
-            local height, lastRegion = block.height, block.lastRegion
-            local line = block:AddObjective(index, ns.Widgets.Literal(task.text), nil, false,
-                OBJECTIVE_DASH_STYLE_HIDE_AND_COLLAPSE, TaskColor(task))
-            if not module:CanFitBlock(block) then
-                block:FreeLine(line)
-                block.height, block.lastRegion = height, lastRegion
-                break
+            if not (hideCompleted and task.checked) then
+                local height, lastRegion = block.height, block.lastRegion
+                local line = block:AddObjective(index, ns.Widgets.Literal(task.text), nil, false,
+                    OBJECTIVE_DASH_STYLE_HIDE_AND_COLLAPSE, TaskColor(task))
+                if not module:CanFitBlock(block) then
+                    block:FreeLine(line)
+                    block.height, block.lastRegion = height, lastRegion
+                    break
+                end
+                BindTaskCheck(tracker, line, row, task)
             end
-            BindTaskCheck(tracker, line, row, task)
         end
     end
     return module:LayoutBlock(block)
@@ -188,9 +191,9 @@ function Tracker:QueueRefresh(delay)
     end)
 end
 
-function Tracker.New(tracking, openChecklist, taskChanged)
+function Tracker.New(tracking, preferences, openChecklist, taskChanged)
     local self = setmetatable({
-        tracking = tracking, openChecklist = openChecklist, taskChanged = taskChanged,
+        tracking = tracking, preferences = preferences, openChecklist = openChecklist, taskChanged = taskChanged,
         rows = {}, events = CreateFrame("Frame"),
     }, Tracker)
     self.events:RegisterEvent("PLAYER_ENTERING_WORLD")

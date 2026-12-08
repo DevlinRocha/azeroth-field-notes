@@ -27,6 +27,10 @@ Store.PREFERENCES = {
             { value = "title", label = "Title (A–Z)" },
         },
     },
+    {
+        key = "hideCompletedTrackerItems", label = "Hide completed items in Objectives", default = true,
+        tooltip = "Hide checked items from tracked checklists in the Objectives tracker.",
+    },
 }
 
 local function FindOption(definition, value)
@@ -178,7 +182,8 @@ function Store.Open(data, clock)
     data = type(data) == "table" and data or {}
     local settings = type(data.settings) == "table" and data.settings or {}
     for _, definition in ipairs(Store.PREFERENCES) do
-        if not FindOption(definition, settings[definition.key]) then
+        local value = settings[definition.key]
+        if type(value) ~= type(definition.default) or (definition.options and not FindOption(definition, value)) then
             settings[definition.key] = definition.default
         end
     end

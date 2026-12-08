@@ -23,7 +23,7 @@ A small Markdown notebook for **World of Warcraft: Forever 1.60.1** (interface 1
 - To link an item, place the cursor in the note editor and **Shift-click** the item in your bags, on your character, or in chat. You can also type an exact item name like `[Runecloth]`. **View** links the name when WoW has that item in its local cache. Hover for the tooltip or click to keep the details open.
 - Press **Enter** at the end of a list item to add another at the same level, or **Shift+Enter** to add a nested item. On an empty item, either key clears the marker and leaves the cursor on that line. In ordinary text, both keys insert a line break that stays visible in **View**.
 - Press **Tab** anywhere in a list item to nest it under the preceding item. Press **Shift+Tab** to move a nested item up one level. Continuation lines and nested items move with it.
-- **Pin** keeps a note at the top of its list.
+- **Pin** moves a note into the **Pinned** section at the top of its list. Click the section heading to collapse or expand it.
 - **Recently Deleted** stays at the bottom of the sidebar. It shows deleted account notes and deleted notes for your current character together, with **Account** or **Character** on each note. Search covers both. Hover over **Restore** to see where the selected note will go.
 - Deleting a folder also sends its notes and subfolders' notes to **Recently Deleted**. Notes restored from a deleted folder go to **Recovered Notes** in the same section.
 - Drag the title bar to move the window. Drag the lower-right corner to resize it.

@@ -43,7 +43,7 @@ To make a table, write a header row and a row of dashes, then add your data. Use
 
 Use `\|` for a literal pipe inside a cell. Leave a blank line after the table before starting another paragraph.
 
-In **View**, hover over a code block or a `>` blockquote and click the copy icon. Press **Ctrl+C** to copy the selected contents.
+In **View**, drag across note text to highlight it and press **Ctrl+C** to copy it as plain text. For a whole code block or `>` blockquote, hover over it and click the copy icon, then press **Ctrl+C**.
 
 For a blockquote, click the chat-link icon below Copy and choose a channel. The quote opens in that channel's chat box with clickable item links. Press **Enter** to send it. Other link destinations appear as text.
 

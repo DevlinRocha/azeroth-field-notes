@@ -32,6 +32,8 @@ local TRACK_BUTTON_WIDTH = 72
 local TRACK_BUTTON_HEIGHT = 23
 local HEADING_SIZE = { 23, 19, 16, 14, 13, 12 }
 local ITALIC_FONT = "Interface\\AddOns\\" .. addonName .. "\\Media\\Cardo-Italic.ttf"
+local SELECTION_COLOR = { 0.22, 0.46, 0.75, 0.64 }
+local DRAG_THRESHOLD = 3
 
 local function Copy(source)
     local clone = {}
@@ -58,10 +60,28 @@ local function CanUseItalic(text)
     return true
 end
 
-function Layout:Measure(text, style)
-    ApplyFont(self.ruler, style)
-    self.ruler:SetText(Widgets.Literal(text))
-    return self.ruler:GetStringWidth()
+local function MeasureText(ruler, text, style)
+    ApplyFont(ruler, style)
+    ruler:SetText(Widgets.Literal(text))
+    return ruler:GetStringWidth()
+end
+
+function Layout:AppendText(text)
+    self.textLength = self.textLength + #text
+    local index = #self.textParts + 1
+    self.textParts[index] = text
+    return index
+end
+
+function Layout:AddSelectable(record, leading)
+    if leading and leading > 0 then
+        self:AppendText(string.rep(" ", leading))
+    end
+    record.textOffset = self.textLength
+    record.textPart = self:AppendText(record.text)
+    self.textTop = math.min(self.textTop, record.y)
+    self.textBottom = math.max(self.textBottom, record.y + record.height)
+    self.records[#self.records + 1] = record
 end
 
 function Layout:Rect(x, y, width, height, color)
@@ -135,6 +155,7 @@ function Layout:Flow(runs, x, y, width, base, alignment, preserveSpaces)
     local row, advance, pending = {}, 0, 0
     local parts = {}
     local lineHeight = base.size + 6
+    local afterImage
     local function Flush()
         -- A word wider than the available line fits on its own at a smaller scale.
         local scale = advance > width and width / advance or 1
@@ -151,7 +172,8 @@ function Layout:Flow(runs, x, y, width, base, alignment, preserveSpaces)
             record.width = record.width * scale
             record.height = lineHeight
             record.scale = scale
-            self.records[#self.records + 1] = record
+            record.leadingWidth = record.leadingWidth * scale
+            self:AddSelectable(record, record.leading)
             if record.style.code then
                 self:Rect(record.x - 1, y - 1, record.width + 2, lineHeight * scale, CODE_BG)
             end
@@ -159,13 +181,16 @@ function Layout:Flow(runs, x, y, width, base, alignment, preserveSpaces)
         y = y + lineHeight
         row, advance, pending = {}, 0, 0
     end
-    local function Put(value, style, measured, gap)
+    local function Put(value, style, measured, gap, space)
         local last = row[#row]
         if last and last.style == style then
             last.text = last.text .. (gap > 0 and string.rep(" ", gap) or "") .. value
             last.width = advance + measured - last.x
         else
-            row[#row + 1] = { kind = "text", text = value, x = advance, width = measured, style = style }
+            row[#row + 1] = {
+                kind = "text", text = value, x = advance, width = measured, style = style,
+                leading = gap, leadingWidth = space,
+            }
         end
         advance = advance + measured
     end
@@ -176,20 +201,21 @@ function Layout:Flow(runs, x, y, width, base, alignment, preserveSpaces)
         end
         local measured = 0
         for _, part in ipairs(parts) do
-            part.width = self:Measure(part.text, part.style)
+            part.width = MeasureText(self.ruler, part.text, part.style)
             measured = measured + part.width
         end
         local gap = pending
         local style = first.style
-        local space = gap > 0 and (self:Measure("M M", style) - self:Measure("MM", style)) * gap or 0
+        local space = gap > 0 and (MeasureText(self.ruler, "M M", style) - MeasureText(self.ruler, "MM", style)) * gap or 0
         if #row > 0 and advance + space + measured > width then
             Flush()
+            self:AppendText(string.rep(" ", gap))
             space, gap = 0, 0
         end
         advance = advance + space
         for _, part in ipairs(parts) do
-            Put(part.text, part.style, part.width, gap)
-            gap = 0
+            Put(part.text, part.style, part.width, gap, space)
+            gap, space = 0, 0
         end
         parts, pending = {}, 0
     end
@@ -197,18 +223,28 @@ function Layout:Flow(runs, x, y, width, base, alignment, preserveSpaces)
         if run.lineBreak then
             PutWord()
             Flush()
+            self:AppendText("\n")
+            afterImage = nil
         elseif run.image then
             PutWord()
             if #row > 0 then
                 Flush()
+                self:AppendText("\n")
+            elseif afterImage then
+                self:AppendText("\n")
             end
             local size = math.min(64, width)
-            self.records[#self.records + 1] = {
+            self:AddSelectable({
                 kind = "image", x = x, y = y + 2, width = size, height = size, texture = run.image,
-                alt = run.alt, style = run.style,
-            }
+                alt = run.alt, style = run.style, text = run.alt ~= "" and run.alt or "Image",
+            })
             y = y + size + 6
+            afterImage = true
         else
+            if afterImage then
+                self:AppendText("\n")
+                afterImage = nil
+            end
             local style = run.style
             if style.code then
                 style.font = self.code.font
@@ -255,10 +291,14 @@ function Layout:Table(node, x, y, width)
     if cellWidth < 38 then
         local inset = math.min(10, width / 4)
         local rows = #node.rows > 0 and node.rows or { {} }
-        for _, row in ipairs(rows) do
+        for rowIndex, row in ipairs(rows) do
             for col, cell in ipairs(node.header) do
+                if rowIndex > 1 or col > 1 then
+                    self:AppendText("\n")
+                end
                 y = self:Inline(cell, x, y, width, self.heading)
                 if row[col] then
+                    self:AppendText("\n")
                     y = self:Inline(row[col], x + inset, y, width - inset, self.body)
                 end
                 y = y + 3
@@ -273,6 +313,9 @@ function Layout:Table(node, x, y, width)
         local start = y
         local finish = start + style.size + 13
         for col, cell in ipairs(row) do
+            if col > 1 then
+                self:AppendText("\t")
+            end
             local left = x + (col - 1) * cellWidth
             local cellBottom = self:Inline(cell, left + 4, start + 4, cellWidth - 8, style, node.alignment[col])
             finish = math.max(finish, cellBottom + 4)
@@ -286,6 +329,7 @@ function Layout:Table(node, x, y, width)
     end
     DrawRow(node.header, self.heading, HEAD_BG)
     for index, row in ipairs(node.rows) do
+        self:AppendText("\n")
         DrawRow(row, self.body, index % 2 == 0 and CODE_BG or { 0.14, 0.11, 0.07, 0.65 })
     end
     return y + 8
@@ -300,21 +344,33 @@ function Layout:List(node, x, y, width)
         }
         y = y + TRACK_BUTTON_HEIGHT + 2
     end
+    local depth = self.listDepth
+    local textIndent = string.rep("  ", depth)
     for index, entry in ipairs(node.children) do
+        if index > 1 then
+            self:AppendText(node.loose and "\n\n" or "\n")
+        end
+        if depth > 0 then
+            self:AppendText(textIndent)
+        end
         local indent, markerBottom
         if entry.taskOffset then
             indent = math.min(width / 4, CHECKBOX_SIZE + 6)
             local size = math.min(indent, CHECKBOX_SIZE)
-            self.records[#self.records + 1] = {
+            self:AddSelectable({
                 kind = "task", x = x, y = y, width = size, height = size, task = entry,
-            }
+                text = entry.checked and "[x]" or "[ ]",
+            })
             markerBottom = y + CHECKBOX_SIZE
         else
             local marker = node.start and (node.start + index - 1) .. "." or "•"
-            indent = math.min(width / 4, math.max(20, self:Measure(marker, self.heading) + 8))
+            indent = math.min(width / 4, math.max(20, MeasureText(self.ruler, marker, self.heading) + 8))
             markerBottom = self:Flow({ { text = marker, style = self.heading } }, x + 2, y, indent, self.heading)
         end
+        self:AppendText(" ")
+        self.listDepth = depth + 1
         local bodyBottom = self:Blocks(entry.children, x + indent, y, width - indent, not node.loose)
+        self.listDepth = depth
         y = math.max(markerBottom, bodyBottom)
     end
     return y + 5
@@ -325,8 +381,11 @@ function Layout:AddCopyBlock(node, x, top, width, bottom)
 end
 
 function Layout:Blocks(nodes, x, y, width, compact)
-    for _, node in ipairs(nodes) do
+    for index, node in ipairs(nodes) do
         local kind = node.kind
+        if index > 1 and kind ~= "rule" then
+            self:AppendText(compact and "\n" or "\n\n")
+        end
         if kind == "heading" then
             local style = Copy(self.heading)
             style.size = HEADING_SIZE[node.level]
@@ -355,7 +414,10 @@ function Layout:Blocks(nodes, x, y, width, compact)
             if node.info and node.info ~= "" then
                 y = self:Flow({ { text = node.info, style = self.heading } }, x + inset, y, textWidth, self.heading)
             end
-            for _, line in ipairs(node.lines) do
+            for index, line in ipairs(node.lines) do
+                if index > 1 or (node.info and node.info ~= "") then
+                    self:AppendText("\n")
+                end
                 y = self:Flow({ { text = line, style = self.code } }, x + inset, y, textWidth, self.code, nil, true)
             end
             local bottom = y + 6
@@ -411,6 +473,12 @@ function Preview:HideBlockButtons()
     self.copyButton.block = nil
 end
 
+function Preview:CursorInReader()
+    local x, y = GetCursorPosition()
+    local scale = self.scroll:GetEffectiveScale()
+    return x / scale - self.scroll:GetLeft(), self.scroll:GetTop() - y / scale + self.scroll:GetVerticalScroll()
+end
+
 function Preview:UpdateBlockButtons()
     local scroll, button, share = self.scroll, self.copyButton, self.shareButton
     if share:IsMenuOpen() then
@@ -423,9 +491,7 @@ function Preview:UpdateBlockButtons()
         end
         if focus then
             local offset, height = scroll:GetVerticalScroll(), scroll:GetHeight()
-            local x, y = GetCursorPosition()
-            local scale = scroll:GetEffectiveScale()
-            x, y = x / scale - scroll:GetLeft(), scroll:GetTop() - y / scale + offset
+            local x, y = self:CursorInReader()
             local overButton = button:IsShown() and button:IsMouseOver() or share:IsShown() and share:IsMouseOver()
             local block = overButton and button.block
             if not block or block.bottom <= offset or block.y >= offset + height then
@@ -456,6 +522,206 @@ function Preview:UpdateBlockButtons()
     self:HideBlockButtons()
 end
 
+function Preview:SelectionX(record, bytes)
+    if bytes < 0 then
+        return record.leadingWidth * bytes / record.leading
+    elseif bytes == 0 then
+        return 0
+    elseif bytes == #record.text or record.kind ~= "text" then
+        return record.width
+    end
+    local widths = record.caretWidths or {}
+    record.caretWidths = widths
+    if widths[bytes] == nil then
+        local prefix = record.text:sub(1, bytes)
+        local width = MeasureText(self.ruler, prefix .. "M", record.style) - MeasureText(self.ruler, "M", record.style)
+        widths[bytes] = math.max(0, math.min(record.width, width * record.scale))
+    end
+    return widths[bytes]
+end
+
+function Preview:PositionAt(x, y)
+    if y < self.textTop then
+        return 0
+    elseif y >= self.textBottom then
+        return self.textLength
+    end
+
+    local closest, bestX, bestY
+    for index in pairs(self.active) do
+        local record = self.records[index]
+        if record.textOffset then
+            local dy = math.max(record.y - y, y - record.y - record.height, 0)
+            local dx = math.max(record.x - (record.leadingWidth or 0) - x, x - record.x - record.width, 0)
+            if not closest or dy < bestY or (dy == bestY and (dx < bestX
+                or (dx == bestX and record.textOffset < closest.textOffset))) then
+                closest, bestX, bestY = record, dx, dy
+            end
+        end
+    end
+    if not closest then
+        return
+    end
+
+    local localX = x - closest.x
+    local offset = closest.textOffset
+    if localX <= 0 then
+        local spaces = closest.leading or 0
+        if spaces > 0 and closest.leadingWidth > 0 then
+            return offset - math.min(spaces, math.floor(-localX * spaces / closest.leadingWidth + 0.5))
+        end
+        return offset
+    elseif localX >= closest.width or closest.kind ~= "text" then
+        return localX >= closest.width / 2 and offset + #closest.text or offset
+    end
+
+    local carets = closest.carets
+    if not carets then
+        carets = { 0 }
+        for nextByte in closest.text:gmatch("[^\128-\191][\128-\191]*()") do
+            carets[#carets + 1] = nextByte - 1
+        end
+        closest.carets = carets
+    end
+    local first, last = 1, #carets
+    while first < last do
+        local middle = math.floor((first + last) / 2)
+        local boundary = (self:SelectionX(closest, carets[middle]) + self:SelectionX(closest, carets[middle + 1])) / 2
+        if localX < boundary then
+            last = middle
+        else
+            first = middle + 1
+        end
+    end
+    return offset + carets[first]
+end
+
+function Preview:PaintSelection(item, record)
+    local offset = record.textOffset
+    if offset and self.selectionStart then
+        local first = math.max(self.selectionStart - offset, -(record.leading or 0))
+        local last = math.min(self.selectionEnd - offset, #record.text)
+        if first < last then
+            local left = self:SelectionX(record, first)
+            local right = self:SelectionX(record, last)
+            item.selection = item.selection or Widgets.Swatch(self.child, "ARTWORK", unpack(SELECTION_COLOR))
+            item.selection:ClearAllPoints()
+            item.selection:SetPoint("TOPLEFT", self.child, "TOPLEFT", record.x + left, -record.y)
+            item.selection:SetSize(math.max(1, right - left), record.height)
+            item.selection:Show()
+            return
+        end
+    end
+    if item.selection then
+        item.selection:Hide()
+    end
+end
+
+function Preview:SetSelection(first, last)
+    if first == last then
+        first, last = nil, nil
+    end
+    if self.selectionStart == first and self.selectionEnd == last then
+        return
+    end
+    self.selectionStart, self.selectionEnd = first, last
+    for index, item in pairs(self.active) do
+        self:PaintSelection(item, self.records[index])
+    end
+end
+
+function Preview:ClearSelection()
+    self.drag = nil
+    self:SetSelection(nil, nil)
+    self.copyEdit:Hide()
+    self.copyEdit:UnregisterEvent("GLOBAL_MOUSE_DOWN")
+    self.copyEdit:UnregisterEvent("MODIFIER_STATE_CHANGED")
+end
+
+function Preview:UpdateCopyFocus()
+    local edit = self.copyEdit
+    if not IsControlKeyDown() then
+        edit:Hide()
+    elseif self.selectionStart and not GetCurrentKeyBoardFocus() then
+        local text = table.concat(self.textParts):sub(self.selectionStart + 1, self.selectionEnd)
+        edit:SetText(text)
+        edit:Show()
+        edit:SetFocus()
+        edit:HighlightText()
+    end
+end
+
+function Preview:BeginSelection(item)
+    self:ClearSelection()
+    local x, y = self:CursorInReader()
+    if self.textLength > 0 then
+        self.drag = { x = x, y = y, anchor = self:PositionAt(x, y), record = item and item.record }
+    end
+end
+
+function Preview:MoveSelection()
+    local drag = self.drag
+    local x, y = self:CursorInReader()
+    if not drag.moved then
+        if math.max(math.abs(x - drag.x), math.abs(y - drag.y)) < DRAG_THRESHOLD then
+            return
+        end
+        drag.moved = true
+        self:HideBlockButtons()
+    end
+    if drag.lastX == x and drag.lastY == y then
+        return
+    end
+    drag.lastX, drag.lastY = x, y
+    local offset, height = self.scroll:GetVerticalScroll(), self.scroll:GetHeight()
+    local position = self:PositionAt(x, math.max(offset, math.min(y, offset + height)))
+    if position then
+        drag.anchor = drag.anchor or position
+        self:SetSelection(math.min(drag.anchor, position), math.max(drag.anchor, position))
+    end
+end
+
+function Preview:EndSelection(item)
+    local drag = self.drag
+    if not drag then
+        return false
+    end
+    self:MoveSelection()
+    self.drag = nil
+    if self.selectionStart then
+        local focus = GetCurrentKeyBoardFocus()
+        if focus then
+            focus:ClearFocus()
+        end
+        self.copyEdit:RegisterEvent("GLOBAL_MOUSE_DOWN")
+        self.copyEdit:RegisterEvent("MODIFIER_STATE_CHANGED")
+        self:UpdateCopyFocus()
+    end
+    return not drag.moved and item and drag.record == item.record and self.scroll:IsMouseOver() and GetMouseFoci()[1] == item
+end
+
+function Preview:UpdateSelection(elapsed)
+    if not self.drag then
+        return
+    end
+    if not IsMouseButtonDown("LeftButton") then
+        self:EndSelection()
+        return
+    end
+    self:MoveSelection()
+    if self.drag.moved then
+        local _, y = self:CursorInReader()
+        local scroll = self.scroll
+        local offset, height = scroll:GetVerticalScroll(), scroll:GetHeight()
+        local outside = y - math.max(offset, math.min(y, offset + height))
+        if outside ~= 0 then
+            local speed = math.max(-600, math.min(600, outside * 12))
+            scroll:SetVerticalScroll(math.max(0, math.min(scroll:GetVerticalScrollRange(), offset + elapsed * speed)))
+            self:MoveSelection()
+        end
+    end
+end
+
 local function HideTooltip(item)
     if GameTooltip:IsOwned(item) then
         GameTooltip:Hide()
@@ -479,7 +745,7 @@ local function MakeItem(parent, kind, preview)
         item:SetScript("OnClick", function(self)
             local task = self.task
             if task then
-                preview:ToggleTask(task)
+                preview:ToggleTask(self.record)
                 self:SetChecked(task.checked)
             end
         end)
@@ -495,13 +761,27 @@ local function MakeItem(parent, kind, preview)
     if item.icon then
         item.icon:SetAllPoints()
     end
-    item:SetScript("OnClick", function(self, button)
+    local function OpenLink(self, button)
         if self.itemHyperlink then
             SetItemRef(self.url, self.itemHyperlink, button, self)
         elseif self.url then
             preview.openLink(self.url)
         end
-    end)
+    end
+    if kind == "text" then
+        item:SetScript("OnMouseDown", function(self, button)
+            if button == "LeftButton" then
+                preview:BeginSelection(self)
+            end
+        end)
+        item:SetScript("OnMouseUp", function(self, button)
+            if button == "LeftButton" and preview:EndSelection(self) then
+                OpenLink(self, button)
+            end
+        end)
+    else
+        item:SetScript("OnClick", OpenLink)
+    end
     item:SetScript("OnEnter", function(self)
         local text = self.hint or self.url
         if self.itemHyperlink then
@@ -524,7 +804,10 @@ local function Paint(item, record, parent, tasksEditable)
     item:SetSize(math.max(1, record.width), record.height)
     if record.kind == "rect" then
         item:SetColorTexture(unpack(record.color))
-    elseif record.kind == "track" then
+        return
+    end
+    item.record = record
+    if record.kind == "track" then
         item.checklist = record.checklist
         item:SetText(record.checklist.trackID and "Untrack" or "Track")
     elseif record.kind == "task" then
@@ -536,13 +819,13 @@ local function Paint(item, record, parent, tasksEditable)
         item.url = style.url
         item.itemHyperlink = style.itemHyperlink
         item.hint = style.title or record.alt
-        item:EnableMouse(item.url ~= nil or (item.hint ~= nil and item.hint ~= ""))
+        item:EnableMouse(record.kind == "text" or item.url ~= nil or (item.hint ~= nil and item.hint ~= ""))
         item.line:Hide()
         if record.kind == "image" then
             local loaded = item.icon:SetTexture(record.texture)
             item.icon:SetShown(loaded ~= false)
             item.label:SetFontObject(GameFontHighlightSmall)
-            item.label:SetText(Widgets.Literal(record.alt ~= "" and record.alt or "Image"))
+            item.label:SetText(Widgets.Literal(record.text))
             item.label:SetShown(loaded == false)
         else
             local color = (item.url and LINK) or (style.strong and GOLD) or (style.em and AMBER)
@@ -563,11 +846,13 @@ local function Paint(item, record, parent, tasksEditable)
             end
         end
     end
-    item:Show()
 end
 
 function Preview:Release(index, item)
     local kind = self.records[index].kind
+    if item.selection then
+        item.selection:Hide()
+    end
     item:Hide()
     if kind == "task" then
         item.task = nil
@@ -611,11 +896,14 @@ function Preview:Visible()
             local item = table.remove(self.pools[record.kind]) or MakeItem(self.child, record.kind, self)
             self.active[index] = item
             Paint(item, record, self.child, self.tasksEditable)
+            self:PaintSelection(item, record)
+            item:Show()
         end
     end
 end
 
 function Preview:Reflow(resetScroll)
+    self:ClearSelection()
     local width = self.scroll:GetWidth() - 2 * PADDING
     if width < 30 then
         return
@@ -628,11 +916,14 @@ function Preview:Reflow(resetScroll)
         records = {}, copyBlocks = {}, ruler = self.ruler, body = self.body, heading = self.heading, code = self.code,
         italic = self.italic,
         canTrack = self.tasksEditable and self.toggleTrack ~= nil,
+        textParts = {}, textLength = 0, textTop = math.huge, textBottom = 0, listDepth = 0,
     }, Layout)
     local bottom = layout:Blocks(self.document or {}, PADDING, 12, width)
     table.sort(layout.records, function(a, b) return a.y < b.y end)
     self.records = layout.records
     self.copyBlocks = layout.copyBlocks
+    self.textParts, self.textLength = layout.textParts, layout.textLength
+    self.textTop, self.textBottom = layout.textTop, layout.textBottom
     Widgets.SizeScroll(self.scroll, self.child, bottom + 12)
     if resetScroll then
         self.scroll:SetVerticalScroll(0)
@@ -662,14 +953,17 @@ function Preview:JumpToChecklist(id)
     end
 end
 
-function Preview:ToggleTask(task)
+function Preview:ToggleTask(record)
     if not self.tasksEditable then
         return
     end
+    local task = record.task
     local body, checked = ns.Markdown.ToggleTask(self.bodySource, task.taskOffset)
     if body and self.saveTask(self.bodySource, body) then
         self.bodySource = body
         task.checked = checked
+        record.text = checked and "[x]" or "[ ]"
+        self.textParts[record.textPart] = record.text
     end
 end
 
@@ -686,7 +980,7 @@ function Preview.New(parent, openLink, saveTask, toggleTrack, showCopy)
         toggleTrack = toggleTrack,
         body = { font = bodyFont, size = 14 }, heading = { font = bodyFont, size = 13, strong = true },
         code = { font = codeFont, size = 13 }, pools = { text = {}, image = {}, rect = {}, task = {}, track = {} },
-        records = {}, copyBlocks = {}, active = {}, tasksEditable = false,
+        records = {}, copyBlocks = {}, active = {}, tasksEditable = false, textLength = 0,
     }, Preview)
     self.copyButton = MakeCopyButton(scroll, function(node)
         local text = node.kind == "code" and table.concat(node.lines, "\n") or ns.Markdown.QuoteText(node, self.bodySource)
@@ -699,9 +993,59 @@ function Preview.New(parent, openLink, saveTask, toggleTrack, showCopy)
         end
     end)
     self.shareButton:SetPoint("TOPRIGHT", self.copyButton, "BOTTOMRIGHT", 0, -QUOTE_BUTTON_GAP)
-    scroll:EnableMouseMotion(true)
-    scroll:HookScript("OnUpdate", function() self:UpdateBlockButtons() end)
-    scroll:HookScript("OnHide", function() self:HideBlockButtons() end)
+    -- Keep native EditBox selection and cursor rendering outside the game window.
+    local edit = CreateFrame("EditBox", nil, scroll)
+    edit:SetAutoFocus(false)
+    edit:Hide()
+    edit:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", 0, -32)
+    edit:SetSize(320, 1)
+    edit:SetFontObject(ChatFontNormal)
+    edit:SetMultiLine(true)
+    edit:SetAlpha(0)
+    edit:EnableMouse(false)
+    edit:SetScript("OnEvent", function(_, event, key)
+        if event == "GLOBAL_MOUSE_DOWN" then
+            self:ClearSelection()
+        elseif key == "LCTRL" or key == "RCTRL" then
+            self:UpdateCopyFocus()
+        end
+    end)
+    edit:SetScript("OnEscapePressed", function() self:ClearSelection() end)
+    edit:SetScript("OnHide", function(box)
+        box:ClearFocus()
+        box:ClearHighlightText()
+    end)
+    edit:SetScript("OnTextChanged", function(box, userInput)
+        if userInput then
+            box:Hide()
+        end
+    end)
+    self.copyEdit = edit
+
+    scroll:EnableMouse(true)
+    scroll:HookScript("OnMouseDown", function(_, button)
+        if button == "LeftButton" then
+            self:BeginSelection()
+        end
+    end)
+    scroll:HookScript("OnMouseUp", function(_, button)
+        if button == "LeftButton" then
+            self:EndSelection()
+        end
+    end)
+    scroll:HookScript("OnUpdate", function(_, elapsed)
+        self:UpdateSelection(elapsed)
+        if edit:IsShown() and not IsControlKeyDown() then
+            edit:Hide()
+        end
+        if not (self.drag and self.drag.moved) then
+            self:UpdateBlockButtons()
+        end
+    end)
+    scroll:HookScript("OnHide", function()
+        self:ClearSelection()
+        self:HideBlockButtons()
+    end)
     scroll:HookScript("OnShow", function() self:Visible() end)
     scroll:HookScript("OnVerticalScroll", function()
         if self.shareButton:IsMenuOpen() then

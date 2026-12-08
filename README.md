@@ -27,6 +27,7 @@ A small Markdown notebook for **World of Warcraft: Forever 1.60.1** (interface 1
 - **Recently Deleted** stays at the bottom of the sidebar. It shows deleted account notes and deleted notes for your current character together, with **Account** or **Character** on each note. Search covers both. Hover over **Restore** to see where the selected note will go.
 - Deleting a folder also sends its notes and subfolders' notes to **Recently Deleted**. Notes restored from a deleted account folder go to **Unfiled**. Notes restored from a deleted character folder go to **Recovered Notes** under **Character**.
 - Drag the title bar to move the window. Drag the lower-right corner to resize it.
+- Click the gear beside the close button to open **Settings** inside the notebook. Change the reader text size or sort notes by last edit or title. **Back to Notes** returns to the same note.
 
 ## Markdown
 
@@ -62,6 +63,7 @@ WoW renders images from installed game files, such as `![Compass](Interface/Icon
 | `Markdown/Blocks.lua` and `Markdown/Inline.lua` | Markdown block and inline parsing into a document tree |
 | `Markdown/HTML.lua`, `Unicode.lua`, `UnicodeData.lua`, and `Entities.lua` | HTML boundaries, Unicode classification and case folding, and named entity lookup |
 | `UI/Notebook.lua` | Window, editor, search, selection, and note commands |
+| `UI/Settings.lua` | In-notebook preferences and text size sample |
 | `UI/Folders.lua` | Folder sidebar, folder commands, and move menus |
 | `UI/Preview.lua` and `UI/Widgets.lua` | Reader layout, recycled render widgets, and shared WoW controls |
 | `UI/ItemLinks.lua` | Compact editor links and item name lookup |

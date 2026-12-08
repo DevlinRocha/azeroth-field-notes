@@ -4,6 +4,7 @@ local Store = {}
 Store.__index = Store
 Store.UNFILED = 0
 Store.ACCOUNT = "account"
+Store.READER_TEXT_SIZES = { small = 12, standard = 14, large = 17 }
 ns.Store = Store
 
 local RECOVERED_NOTES = "Recovered Notes"
@@ -138,6 +139,10 @@ end
 
 function Store.Open(data, clock)
     data = type(data) == "table" and data or {}
+    local settings = type(data.settings) == "table" and data.settings or {}
+    settings.readerSize = Store.READER_TEXT_SIZES[settings.readerSize] and settings.readerSize or "standard"
+    settings.noteSort = settings.noteSort == "title" and "title" or "recent"
+    data.settings = settings
     LoadFolders(data)
     local accountView = tonumber(data.version) == 4 and type(data.scopeViews) == "table" and data.scopeViews[Store.ACCOUNT]
     if type(accountView) == "table" then
@@ -508,6 +513,7 @@ function Store:List(inTrash, query, folderID, scopeID)
     local Fold = ns.Unicode.Fold
     query = Fold(Trim(query))
     local results = {}
+    local titles = not inTrash and self.data.settings.noteSort == "title" and {}
     for _, note in pairs(self.data.notes) do
         local scope = self:FolderScope(note.folderID)
         if (note.deleted ~= nil) == inTrash and (not folderID or (note.folderID or Store.UNFILED) == folderID)
@@ -519,9 +525,21 @@ function Store:List(inTrash, query, folderID, scopeID)
             end
             if matches then
                 results[#results + 1] = note
+                if titles then
+                    titles[note] = Fold(self:Summary(note))
+                end
             end
         end
     end
-    table.sort(results, RecentFirst)
+    if titles then
+        table.sort(results, function(a, b)
+            if a.pinned == b.pinned and titles[a] ~= titles[b] then
+                return titles[a] < titles[b]
+            end
+            return RecentFirst(a, b)
+        end)
+    else
+        table.sort(results, RecentFirst)
+    end
     return results
 end

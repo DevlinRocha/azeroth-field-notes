@@ -1,7 +1,7 @@
 local _, ns = ...
 
 local Widgets, ItemLinks = ns.Widgets, ns.ItemLinks
-local Store, Folders = ns.Store, ns.Folders
+local Store, Folders, Settings = ns.Store, ns.Folders, ns.Settings
 local Notebook = {}
 Notebook.__index = Notebook
 ns.Notebook = Notebook
@@ -275,6 +275,7 @@ function Notebook:OpenChecklist(noteID, checklistID)
     if note.pinned then
         self.pinnedCollapsed = false
     end
+    self:SetSettingsShown(false)
     self.frame:Show()
     self:SetView(note.folderID or Store.UNFILED, note)
     self.preview:JumpToChecklist(checklistID)
@@ -295,10 +296,9 @@ local function AvailableView(store, view)
     return Folders.UnfiledView(scope)
 end
 
-function Notebook:SelectAndReveal(preferred)
-    for index, note in ipairs(self.notes) do
-        if note == preferred then
-            self:Select(note)
+function Notebook:RevealNote(note)
+    for index, candidate in ipairs(self.notes) do
+        if candidate == note then
             local headerHeight, hiddenCount = self:ListLayout()
             if index > hiddenCount then
                 local offset = self.list:GetVerticalScroll()
@@ -306,10 +306,13 @@ function Notebook:SelectAndReveal(preferred)
                 local desired = math.min(top, math.max(offset, top + ROW_HEIGHT - self.list:GetHeight()))
                 self.list:SetVerticalScroll(math.min(desired, self.list:GetVerticalScrollRange()))
             end
-            return
+            return true
         end
     end
-    self:Select(self.notes[1])
+end
+
+function Notebook:SelectAndReveal(preferred)
+    self:Select(self:RevealNote(preferred) and preferred or self.notes[1])
 end
 
 function Notebook:SetView(view, preferred)
@@ -335,8 +338,10 @@ function Notebook:NewNote()
     self.search:ClearFocus()
     local folder = self.store:GetFolder(self.view)
     local scope = self.store:GetScope(Folders.ViewScope(self.store, self.view))
-    self:Select(self.store:Create(folder and folder.id or scope.unfiledFolderID), true, true)
+    local note = self.store:Create(folder and folder.id or scope.unfiledFolderID)
+    self:Select(note, true, true)
     self:RefreshList(true)
+    self:RevealNote(note)
 end
 
 function Notebook:DuplicateNote(note)
@@ -434,6 +439,28 @@ function Notebook:StoreGeometry()
     if x and y and cx and cy then
         self.store.data.window = { x = x - cx, y = y - cy, width = frame:GetWidth(), height = frame:GetHeight() }
     end
+end
+
+function Notebook:SetSettingsShown(shown)
+    if shown and not self.settings then
+        self.settings = Settings.New(self.frame, self.store.data.settings, function()
+            self:SetSettingsShown(false)
+        end, function(size)
+            self.preview:SetTextSize(size)
+        end, function()
+            self:RefreshList()
+        end)
+    end
+    if not self.settings then
+        return
+    end
+    if shown then
+        self.edit:ClearFocus()
+        self.search:ClearFocus()
+    end
+    self.toolbar:SetShown(not shown)
+    self.content:SetShown(not shown)
+    self.settings:SetShown(shown)
 end
 
 local function ArrangeScroll(scroll, parent, inset)
@@ -577,16 +604,21 @@ local function SetupList(self, parent, width)
     self.pinnedHeader = MakePinnedHeader(self)
     self.list:HookScript("OnVerticalScroll", function() self:DrawRows() end)
     self.list:HookScript("OnSizeChanged", function() self:DrawRows() end)
+    self.list:HookScript("OnShow", function() self:DrawRows() end)
     return sidebar
 end
 
 local function SetupToolbar(self, listPanel)
     local frame = self.frame
-    local toggle = CreateFrame("Button", nil, frame)
+    local toolbar = CreateFrame("Frame", nil, frame)
+    toolbar:SetPoint("TOPLEFT")
+    toolbar:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 0, -60 - self.toolbarOffset)
+    self.toolbar = toolbar
+    local toggle = CreateFrame("Button", nil, toolbar)
     toggle:SetSize(24, 23)
     toggle:SetPoint("TOPLEFT", 15, -30)
     toggle:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-    self.new = Widgets.Button(frame, "New Note", 83, function() self:NewNote() end)
+    self.new = Widgets.Button(toolbar, "New Note", 83, function() self:NewNote() end)
     self.new:SetPoint("LEFT", toggle, "RIGHT", 6, 0)
     local paneCollapsed
 
@@ -620,8 +652,8 @@ local function SetupToolbar(self, listPanel)
         local folders = self.folders.frame
         listPanel:ClearAllPoints()
         if collapsed then
-            listPanel:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", 2, -1)
-            listPanel:SetPoint("BOTTOMLEFT", frame.Inset, "BOTTOMLEFT", 2, 2)
+            listPanel:SetPoint("TOPLEFT", self.content, "TOPLEFT", 2, -1)
+            listPanel:SetPoint("BOTTOMLEFT", self.content, "BOTTOMLEFT", 2, 2)
         else
             listPanel:SetPoint("TOPLEFT", folders, "TOPRIGHT", 1, 0)
             listPanel:SetPoint("BOTTOMLEFT", folders, "BOTTOMRIGHT", 1, 0)
@@ -648,7 +680,7 @@ local function SetupToolbar(self, listPanel)
     frame:HookScript("OnSizeChanged", UpdateFolderPane)
     UpdateFolderPane()
 
-    local search = CreateFrame("EditBox", "AzerothFieldNotesSearch", frame, "SearchBoxTemplate")
+    local search = CreateFrame("EditBox", "AzerothFieldNotesSearch", toolbar, "SearchBoxTemplate")
     search:ClearAllPoints()
     search:SetAutoFocus(false)
     search:SetSize(208, 20)
@@ -667,22 +699,52 @@ local function SetupToolbar(self, listPanel)
     end)
     self.search = search
 
-    self.trash = Widgets.Button(frame, "Delete", 61, function() self:ChangeTrash(self.store.Trash, self.note) end)
+    self.trash = Widgets.Button(toolbar, "Delete", 61, function() self:ChangeTrash(self.store.Trash, self.note) end)
     self.trash:SetPoint("RIGHT", search, "LEFT", -10, -1)
-    self.move = Widgets.Button(frame, "Move…", 64, function(button) self.folders:MoveNoteMenu(button, self.note) end)
+    self.move = Widgets.Button(toolbar, "Move…", 64, function(button) self.folders:MoveNoteMenu(button, self.note) end)
     self.move:SetPoint("RIGHT", self.trash, "LEFT", -8, 0)
-    self.pin = Widgets.Button(frame, "Pin", 55, function() self:ChangePin(self.note) end)
+    self.pin = Widgets.Button(toolbar, "Pin", 55, function() self:ChangePin(self.note) end)
     self.pin:SetPoint("RIGHT", self.move, "LEFT", -4, 0)
-    self.mode = Widgets.Button(frame, "Edit", 58, function() self:ChangeMode() end)
+    self.mode = Widgets.Button(toolbar, "Edit", 58, function() self:ChangeMode() end)
     self.mode:SetPoint("RIGHT", self.pin, "LEFT", -4, 0)
 
-    self.remove = Widgets.Button(frame, "Delete Permanently…", 138, function() self:ConfirmDelete() end)
+    self.remove = Widgets.Button(toolbar, "Delete Permanently…", 138, function() self:ConfirmDelete() end)
     self.remove:SetPoint("RIGHT", search, "LEFT", -10, -1)
-    self.restore = Widgets.Button(frame, "Restore", 75, function() self:ChangeTrash(self.store.Restore, self.note) end)
+    self.restore = Widgets.Button(toolbar, "Restore", 75, function() self:ChangeTrash(self.store.Restore, self.note) end)
     self.restore:SetPoint("RIGHT", self.remove, "LEFT", -8, 0)
     self.restore:SetScript("OnEnter", function() ShowRestoreTooltip(self) end)
     self.restore:SetScript("OnLeave", HideTooltip)
     self.restore:SetScript("OnHide", HideTooltip)
+end
+
+local function SetupSettingsButton(self)
+    local frame = self.frame
+    local button = CreateFrame("Button", nil, frame)
+    button:SetFrameLevel(math.max(frame.TitleContainer:GetFrameLevel(), frame.CloseButton:GetFrameLevel()) + 1)
+    button:SetSize(22, 22)
+    button:SetPoint("RIGHT", frame.CloseButton, "LEFT", -3, 0)
+    button:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    local icon = button:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(16, 16)
+    icon:SetPoint("CENTER")
+    icon:SetTexture("Interface\\Buttons\\UI-OptionsButton")
+
+    local function HideTooltip()
+        if GameTooltip:IsOwned(button) then
+            GameTooltip:Hide()
+        end
+    end
+    button:SetScript("OnEnter", function()
+        GameTooltip:SetOwner(button, "ANCHOR_BOTTOM")
+        GameTooltip:SetText(self.content:IsShown() and "Settings" or "Back to Notes")
+        GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", HideTooltip)
+    button:SetScript("OnHide", HideTooltip)
+    button:SetScript("OnClick", function()
+        HideTooltip()
+        self:SetSettingsShown(self.content:IsShown())
+    end)
 end
 
 local function SetupWindow(self)
@@ -715,7 +777,7 @@ local function SetupWindow(self)
 
     local drag = CreateFrame("Frame", nil, frame)
     drag:SetPoint("TOPLEFT", 4, 0)
-    drag:SetPoint("TOPRIGHT", -25, 0)
+    drag:SetPoint("TOPRIGHT", -62, 0)
     drag:SetHeight(25)
     drag:EnableMouse(true)
     drag:RegisterForDrag("LeftButton")
@@ -724,6 +786,7 @@ local function SetupWindow(self)
         frame:StopMovingOrSizing()
         self:StoreGeometry()
     end)
+    SetupSettingsButton(self)
 
     local handle = CreateFrame("Button", nil, frame)
     handle:SetSize(17, 17)
@@ -748,6 +811,7 @@ local function SetupWindow(self)
         if frame.noteDialog then
             frame.noteDialog:Hide()
         end
+        self:SetSettingsShown(false)
     end)
     tinsert(UISpecialFrames, NAME)
 end
@@ -758,11 +822,13 @@ function Notebook.New(store, tracking, tracker)
         frame = frame, store = store, tracking = tracking, rows = {}, notes = {}, pinnedCount = 0,
     }, Notebook)
     SetupWindow(self)
-    self.folders = Folders.New(self, frame.Inset, self.folderWidth)
-    local listPanel = SetupList(self, frame.Inset, self.listWidth)
-    local pane = CreateFrame("Frame", nil, frame.Inset)
+    self.content = CreateFrame("Frame", nil, frame.Inset)
+    self.content:SetAllPoints()
+    self.folders = Folders.New(self, self.content, self.folderWidth)
+    local listPanel = SetupList(self, self.content, self.listWidth)
+    local pane = CreateFrame("Frame", nil, self.content)
     pane:SetPoint("TOPLEFT", listPanel, "TOPRIGHT", 1, 0)
-    pane:SetPoint("BOTTOMRIGHT", frame.Inset, "BOTTOMRIGHT", -2, 2)
+    pane:SetPoint("BOTTOMRIGHT", self.content, "BOTTOMRIGHT", -2, 2)
     SetupToolbar(self, listPanel)
     self.empty = Widgets.Label(pane, "GameFontHighlight")
     self.empty:SetPoint("CENTER", -4, 9)
@@ -781,6 +847,7 @@ function Notebook.New(store, tracking, tracker)
         end
     end)
     ArrangeScroll(self.preview.scroll, pane, 6)
+    self.preview:SetTextSize(Store.READER_TEXT_SIZES[store.data.settings.readerSize])
     SetupEditor(self, pane)
     self:SetView(store.data.lastFolderView)
     return self

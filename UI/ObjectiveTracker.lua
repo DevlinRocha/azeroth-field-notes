@@ -4,6 +4,9 @@ local Tracker = {}
 Tracker.__index = Tracker
 ns.ObjectiveTracker = Tracker
 
+local COMPLETION_DELAY = 1.25
+local COMPLETION_FADE = 0.25
+
 local function ChecklistHeader(row)
     local complete = 0
     for _, task in ipairs(row.tasks) do
@@ -38,7 +41,43 @@ local function SyncTaskCheck(check)
     end
 end
 
+local function ResetCompletion(line)
+    if line.completionElapsed then
+        line.completionElapsed = nil
+        line:SetScript("OnUpdate", nil)
+        line:SetAlpha(1)
+    end
+end
+
+local function UpdateCompletion(line, elapsed)
+    local check = line.TaskCheck
+    local tracker = check.tracker
+    if not tracker.preferences.hideCompletedTrackerItems then
+        ResetCompletion(line)
+        return
+    end
+    -- Keep the row visible while it can be undone or the tracker cannot relayout.
+    if line:IsMouseOver() or check:IsMouseOver() or InCombatLockdown() then
+        if line.completionElapsed > COMPLETION_DELAY then
+            line:SetAlpha(1)
+        end
+        line.completionElapsed = 0
+        return
+    end
+
+    line.completionElapsed = line.completionElapsed + elapsed
+    if line.completionElapsed > COMPLETION_DELAY then
+        local alpha = math.max(0, 1 - (line.completionElapsed - COMPLETION_DELAY) / COMPLETION_FADE)
+        line:SetAlpha(alpha)
+        if alpha == 0 then
+            line:SetScript("OnUpdate", nil)
+            tracker:QueueRefresh(0)
+        end
+    end
+end
+
 local function ReleaseTaskLine(line)
+    ResetCompletion(line)
     line.TaskCheck.row, line.TaskCheck.task = nil, nil
 end
 
@@ -61,22 +100,36 @@ local function BindTaskCheck(tracker, line, row, task)
     SyncTaskCheck(check)
 end
 
+local function IsWaitingToHide(line, row, task)
+    -- A refresh reparses tasks. Match the same item by its note snapshot and offset.
+    return line and line.completionElapsed and line.completionElapsed < COMPLETION_DELAY + COMPLETION_FADE
+        and line.TaskCheck.row.source == row.source and line.TaskCheck.task.offset == task.offset
+end
+
 local function AddChecklist(tracker, module, row)
     local block = module:GetBlock(row.id)
     block.fieldNoteID = row.noteID
     block:SetHeader(ChecklistHeader(row))
 
     if not module:IsCollapsed() then
+        local hideCompleted = tracker.preferences.hideCompletedTrackerItems
         for index, task in ipairs(row.tasks) do
-            local height, lastRegion = block.height, block.lastRegion
-            local line = block:AddObjective(index, ns.Widgets.Literal(task.text), nil, false,
-                OBJECTIVE_DASH_STYLE_HIDE_AND_COLLAPSE, TaskColor(task))
-            if not module:CanFitBlock(block) then
-                block:FreeLine(line)
-                block.height, block.lastRegion = height, lastRegion
-                break
+            local shouldHide = hideCompleted and task.checked
+            local waitingToHide = shouldHide and IsWaitingToHide(block:GetExistingLine(index), row, task)
+            if not shouldHide or waitingToHide then
+                local height, lastRegion = block.height, block.lastRegion
+                local line = block:AddObjective(index, ns.Widgets.Literal(task.text), nil, false,
+                    OBJECTIVE_DASH_STYLE_HIDE_AND_COLLAPSE, TaskColor(task))
+                if not module:CanFitBlock(block) then
+                    block:FreeLine(line)
+                    block.height, block.lastRegion = height, lastRegion
+                    break
+                end
+                if not waitingToHide then
+                    ResetCompletion(line)
+                end
+                BindTaskCheck(tracker, line, row, task)
             end
-            BindTaskCheck(tracker, line, row, task)
         end
     end
     return module:LayoutBlock(block)
@@ -116,6 +169,12 @@ function Tracker:ClickTask(check)
     end
     SyncTaskCheck(check)
     local line = check:GetParent()
+    if checked and self.preferences.hideCompletedTrackerItems then
+        line.completionElapsed = 0
+        line:SetScript("OnUpdate", UpdateCompletion)
+    else
+        ResetCompletion(line)
+    end
     local color = TaskColor(task)
     if color then
         line.Text:SetTextColor(color.r, color.g, color.b)
@@ -188,9 +247,9 @@ function Tracker:QueueRefresh(delay)
     end)
 end
 
-function Tracker.New(tracking, openChecklist, taskChanged)
+function Tracker.New(tracking, preferences, openChecklist, taskChanged)
     local self = setmetatable({
-        tracking = tracking, openChecklist = openChecklist, taskChanged = taskChanged,
+        tracking = tracking, preferences = preferences, openChecklist = openChecklist, taskChanged = taskChanged,
         rows = {}, events = CreateFrame("Frame"),
     }, Tracker)
     self.events:RegisterEvent("PLAYER_ENTERING_WORLD")

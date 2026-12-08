@@ -11,19 +11,24 @@ function Settings.RegisterNative(preferences, onChanged)
     local category = native.RegisterVerticalLayoutCategory("Azeroth Field Notes")
     for _, definition in ipairs(Store.PREFERENCES) do
         local key = definition.key
+        local valueType = definition.options and native.VarType.String or native.VarType.Boolean
         local setting = native.RegisterAddOnSetting(category, addonName .. "_" .. key, key,
-            preferences, native.VarType.String, definition.label, definition.default)
+            preferences, valueType, definition.label, definition.default)
         registered[key] = setting
         setting:SetValueChangedCallback(function()
             onChanged(key)
         end)
-        native.CreateDropdown(category, setting, function()
-            local choices = native.CreateControlTextContainer()
-            for _, option in ipairs(definition.options) do
-                choices:Add(option.value, option.label)
-            end
-            return choices:GetData()
-        end, definition.tooltip)
+        if definition.options then
+            native.CreateDropdown(category, setting, function()
+                local choices = native.CreateControlTextContainer()
+                for _, option in ipairs(definition.options) do
+                    choices:Add(option.value, option.label)
+                end
+                return choices:GetData()
+            end, definition.tooltip)
+        else
+            native.CreateCheckbox(category, setting, definition.tooltip)
+        end
     end
     native.RegisterAddOnCategory(category)
     return category
@@ -70,6 +75,20 @@ local function AddChoices(parent, label, definition)
         buttons[value], previous = button, button
     end
     return Refresh
+end
+
+local function AddCheckbox(parent, label, definition, offset)
+    local setting = registered[definition.key]
+    local check = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    check:SetSize(24, 24)
+    check:SetPoint("TOPLEFT", 0, -offset)
+    check:SetScript("OnClick", function(self)
+        setting:SetValue(self:GetChecked())
+    end)
+    label:SetPoint("LEFT", check, "RIGHT", 4, 0)
+    return function()
+        check:SetChecked(setting:GetValue())
+    end
 end
 
 local function AddReaderSample(parent, offset)
@@ -207,18 +226,22 @@ function Settings.New(parent, onBack)
     local refreshers = {}
     for _, definition in ipairs(Store.PREFERENCES) do
         local label = Widgets.Label(form)
-        label:SetPoint("TOPLEFT", 0, -offset)
         label:SetText(definition.label)
-        local RefreshChoices = AddChoices(form, label, definition)
-        offset = offset + 47
-        if definition.key == "readerSize" then
-            local RefreshSample = AddReaderSample(form, offset + 4)
-            refreshers.readerSize = function()
-                RefreshSample(RefreshChoices())
-            end
-            offset = offset + 50
-        else
+        if definition.options then
+            label:SetPoint("TOPLEFT", 0, -offset)
+            local RefreshChoices = AddChoices(form, label, definition)
             refreshers[definition.key] = RefreshChoices
+            offset = offset + 47
+            if definition.key == "readerSize" then
+                local RefreshSample = AddReaderSample(form, offset + 4)
+                refreshers.readerSize = function()
+                    RefreshSample(RefreshChoices())
+                end
+                offset = offset + 50
+            end
+        else
+            refreshers[definition.key] = AddCheckbox(form, label, definition, offset)
+            offset = offset + 26
         end
         local divider = Widgets.Swatch(form, "BORDER", 0.45, 0.33, 0.21, 0.65)
         divider:SetSize(form:GetWidth(), 1)

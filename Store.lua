@@ -4,9 +4,41 @@ local Store = {}
 Store.__index = Store
 Store.UNFILED = 0
 Store.ACCOUNT = "account"
-Store.READER_TEXT_SIZES = { small = 12, standard = 14, large = 17 }
-Store.SETTING_DEFAULTS = { readerSize = "standard", noteSort = "recent" }
 ns.Store = Store
+
+local READER_SIZE = {
+    key = "readerSize", label = "Reader text size", default = "standard",
+    tooltip = "Choose the text size when reading a note.",
+    options = {
+        { value = "small", label = "Small", size = 12 },
+        { value = "standard", label = "Default", size = 14 },
+        { value = "large", label = "Large", size = 17 },
+    },
+}
+
+Store.PREFERENCES = {
+    READER_SIZE,
+    {
+        key = "noteSort", label = "Note sort order", default = "recent",
+        tooltip = "Choose how notes are sorted within folders and search results. Pinned notes appear first.",
+        options = {
+            { value = "recent", label = "Last Edited" },
+            { value = "title", label = "Title (A–Z)" },
+        },
+    },
+}
+
+local function FindOption(definition, value)
+    for _, option in ipairs(definition.options) do
+        if option.value == value then
+            return option
+        end
+    end
+end
+
+function Store.ReaderTextSize(value)
+    return (FindOption(READER_SIZE, value) or FindOption(READER_SIZE, READER_SIZE.default)).size
+end
 
 local RECOVERED_NOTES = "Recovered Notes"
 
@@ -141,10 +173,11 @@ end
 function Store.Open(data, clock)
     data = type(data) == "table" and data or {}
     local settings = type(data.settings) == "table" and data.settings or {}
-    if not Store.READER_TEXT_SIZES[settings.readerSize] then
-        settings.readerSize = Store.SETTING_DEFAULTS.readerSize
+    for _, definition in ipairs(Store.PREFERENCES) do
+        if not FindOption(definition, settings[definition.key]) then
+            settings[definition.key] = definition.default
+        end
     end
-    settings.noteSort = settings.noteSort == "title" and "title" or Store.SETTING_DEFAULTS.noteSort
     data.settings = settings
     LoadFolders(data)
     local accountView = tonumber(data.version) == 4 and type(data.scopeViews) == "table" and data.scopeViews[Store.ACCOUNT]

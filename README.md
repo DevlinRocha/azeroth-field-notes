@@ -8,7 +8,7 @@ A small Markdown notebook for **World of Warcraft: Forever 1.60.1** (interface 1
 2. Extract the ZIP into the game's `_forever_\Interface\AddOns\` folder. Check that the resulting path ends in `AddOns\AzerothFieldNotes\AzerothFieldNotes.toc`.
 3. Start Forever and type **/fn** in chat. **/fieldnotes** and **/afn** also open the notebook.
 
-**Ctrl+N** opens the notebook when that key is unassigned. To choose another shortcut, use **Options → Keybindings → Azeroth Field Notes**.
+**Ctrl+N** is assigned the first time Azeroth Field Notes sees a keybinding set where the key is free and the notebook has no binding. Change or clear the shortcut in the notebook’s **Settings**, **Options → AddOns → Azeroth Field Notes**, or **Options → Keybindings → Azeroth Field Notes**. All three use WoW’s active keybinding set.
 
 ## Use
 
@@ -59,6 +59,7 @@ WoW renders images from installed game files, such as `![Compass](Interface/Icon
 | File | Responsibility |
 | --- | --- |
 | `Addon.lua` and `Bindings.xml` | Addon lifecycle, slash commands, and the default and configurable keybindings |
+| `Shortcut.lua` | Reads and updates the notebook shortcut in WoW’s keybinding set |
 | `Store.lua` | SavedVariables, folder hierarchy, note lifecycle, search, sorting, and title excerpts |
 | `Markdown/Blocks.lua` and `Markdown/Inline.lua` | Markdown block and inline parsing into a document tree |
 | `Markdown/HTML.lua`, `Unicode.lua`, `UnicodeData.lua`, and `Entities.lua` | HTML boundaries, Unicode classification and case folding, and named entity lookup |

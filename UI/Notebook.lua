@@ -443,12 +443,12 @@ end
 
 function Notebook:SettingChanged(key)
     if key == "readerSize" then
-        self.preview:SetTextSize(Store.READER_TEXT_SIZES[self.store.data.settings.readerSize])
+        self.preview:SetTextSize(Store.ReaderTextSize(self.store.data.settings.readerSize))
     elseif key == "noteSort" then
         self:RefreshList()
     end
     if self.settings then
-        self.settings:Refresh()
+        self.settings:Refresh(key)
     end
 end
 
@@ -854,7 +854,7 @@ function Notebook.New(store, tracking, tracker)
         end
     end)
     ArrangeScroll(self.preview.scroll, pane, 6)
-    self.preview:SetTextSize(Store.READER_TEXT_SIZES[store.data.settings.readerSize])
+    self.preview:SetTextSize(Store.ReaderTextSize(store.data.settings.readerSize))
     SetupEditor(self, pane)
     self:SetView(store.data.lastFolderView)
     return self

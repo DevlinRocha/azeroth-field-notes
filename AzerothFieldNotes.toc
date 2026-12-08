@@ -15,6 +15,7 @@ Markdown\Inline.lua
 Markdown\Blocks.lua
 Markdown\Checklists.lua
 Tracking.lua
+Shortcut.lua
 UI\Widgets.lua
 UI\ItemLinks.lua
 UI\QuoteShare.lua

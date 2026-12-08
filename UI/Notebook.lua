@@ -109,7 +109,7 @@ function Notebook:DrawRows()
                 detail = scope.label .. "  ·  " .. detail
             else
                 local folder = self.store:GetFolder(note.folderID)
-                detail = detail .. "  ·  " .. (folder and folder.name or "Unfiled")
+                detail = detail .. "  ·  " .. (folder and folder.name or Store.DEFAULT_FOLDER_NAME)
             end
             row.detail:SetText(Widgets.Literal(detail))
             row.selected:SetShown(note == self.note)
@@ -135,7 +135,7 @@ function Notebook:RefreshList(resetScroll, selectMatch)
     local title, searchHint = "Recently Deleted", "Search Deleted Notes"
     local scope = scopeID and self.store:GetScope(scopeID)
     if scope then
-        local folderTitle = folder and folder.name or self.view == Store.UNFILED and "Unfiled"
+        local folderTitle = folder and folder.name or self.view == Store.UNFILED and Store.DEFAULT_FOLDER_NAME
         title = searching and "Search Results" or folderTitle or ("All " .. scope.label .. " Notes")
         searchHint = "Search " .. scope.label .. " Notes"
     end
@@ -644,7 +644,7 @@ local function SetupToolbar(self, listPanel)
         local scopeID = Folders.ViewScope(self.store, self.view)
         local scope = self.store:GetScope(scopeID)
         GameTooltip:SetOwner(button, "ANCHOR_BOTTOM")
-        GameTooltip:SetText(Widgets.Literal("New Note in " .. (folder and folder.name or "Unfiled")))
+        GameTooltip:SetText(Widgets.Literal("New Note in " .. (folder and folder.name or Store.DEFAULT_FOLDER_NAME)))
         GameTooltip:AddLine("Visible " .. scope.visibility, 0.8, 0.8, 0.8)
         GameTooltip:Show()
     end)

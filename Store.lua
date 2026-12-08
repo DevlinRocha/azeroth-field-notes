@@ -3,6 +3,7 @@ local _, ns = ...
 local Store = {}
 Store.__index = Store
 Store.UNFILED = 0
+Store.DEFAULT_FOLDER_NAME = "Notes"
 Store.ACCOUNT = "account"
 ns.Store = Store
 
@@ -150,6 +151,9 @@ local function LoadFolders(data)
             folder.deleted = folder.deleted == true or nil
             folder.unfiled = folder.unfiled == true and not folder.deleted
                 and type(folder.scopeID) == "string" and folder.scopeID ~= Store.ACCOUNT or nil
+            if folder.unfiled then
+                folder.name = Store.DEFAULT_FOLDER_NAME
+            end
             nextID = math.max(nextID, id + 1)
         end
     end
@@ -234,7 +238,7 @@ function Store:SetCharacter(guid)
             end
         end
         if not unfiled then
-            unfiled = NewFolder(self.data, "Unfiled", nil, self.characterScopeID)
+            unfiled = NewFolder(self.data, Store.DEFAULT_FOLDER_NAME, nil, self.characterScopeID)
             unfiled.unfiled = true
         end
         self.scopes[#self.scopes + 1] = {
@@ -337,7 +341,7 @@ function Store:FolderPath(id)
         table.insert(names, 1, folder.name)
         folder = self:GetFolder(folder.parentID)
     end
-    return #names > 0 and table.concat(names, " › ") or "Unfiled"
+    return #names > 0 and table.concat(names, " › ") or Store.DEFAULT_FOLDER_NAME
 end
 
 function Store:RestorePath(note)

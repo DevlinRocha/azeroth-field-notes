@@ -30,7 +30,7 @@ local COPY_ICON = {
 }
 local TRACK_BUTTON_WIDTH = 72
 local TRACK_BUTTON_HEIGHT = 23
-local DEFAULT_TEXT_SIZE = ns.Store.READER_TEXT_SIZES.standard
+local DEFAULT_TEXT_SIZE = ns.Store.READER_TEXT_SIZES[ns.Store.SETTING_DEFAULTS.readerSize]
 local HEADING_SIZE = { 23, 19, 16, 14, 13, 12 }
 local ITALIC_FONT = "Interface\\AddOns\\" .. addonName .. "\\Media\\Cardo-Italic.ttf"
 

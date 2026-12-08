@@ -441,14 +441,21 @@ function Notebook:StoreGeometry()
     end
 end
 
+function Notebook:SettingChanged(key)
+    if key == "readerSize" then
+        self.preview:SetTextSize(Store.READER_TEXT_SIZES[self.store.data.settings.readerSize])
+    elseif key == "noteSort" then
+        self:RefreshList()
+    end
+    if self.settings then
+        self.settings:Refresh()
+    end
+end
+
 function Notebook:SetSettingsShown(shown)
     if shown and not self.settings then
-        self.settings = Settings.New(self.frame, self.store.data.settings, function()
+        self.settings = Settings.New(self.frame, function()
             self:SetSettingsShown(false)
-        end, function(size)
-            self.preview:SetTextSize(size)
-        end, function()
-            self:RefreshList()
         end)
     end
     if not self.settings then

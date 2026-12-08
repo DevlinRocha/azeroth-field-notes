@@ -5,6 +5,7 @@ Store.__index = Store
 Store.UNFILED = 0
 Store.ACCOUNT = "account"
 Store.READER_TEXT_SIZES = { small = 12, standard = 14, large = 17 }
+Store.SETTING_DEFAULTS = { readerSize = "standard", noteSort = "recent" }
 ns.Store = Store
 
 local RECOVERED_NOTES = "Recovered Notes"
@@ -140,8 +141,10 @@ end
 function Store.Open(data, clock)
     data = type(data) == "table" and data or {}
     local settings = type(data.settings) == "table" and data.settings or {}
-    settings.readerSize = Store.READER_TEXT_SIZES[settings.readerSize] and settings.readerSize or "standard"
-    settings.noteSort = settings.noteSort == "title" and "title" or "recent"
+    if not Store.READER_TEXT_SIZES[settings.readerSize] then
+        settings.readerSize = Store.SETTING_DEFAULTS.readerSize
+    end
+    settings.noteSort = settings.noteSort == "title" and "title" or Store.SETTING_DEFAULTS.noteSort
     data.settings = settings
     LoadFolders(data)
     local accountView = tonumber(data.version) == 4 and type(data.scopeViews) == "table" and data.scopeViews[Store.ACCOUNT]

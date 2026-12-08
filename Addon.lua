@@ -107,6 +107,11 @@ events:SetScript("OnEvent", function(self, event, loaded)
                 store:Write(store:Create(), STARTER_NOTE)
             end
             AzerothFieldNotesDB = store.data
+            ns.Settings.RegisterNative(store.data.settings, function(key)
+                if notebook then
+                    notebook:SettingChanged(key)
+                end
+            end)
             self:RegisterEvent("PLAYER_ENTERING_WORLD")
             LoadCharacter()
             tracking = ns.Tracking.New(store)

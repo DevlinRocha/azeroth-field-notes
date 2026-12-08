@@ -1,24 +1,59 @@
-local _, ns = ...
+local addonName, ns = ...
 
 local Store, Widgets = ns.Store, ns.Widgets
 local Settings = {}
 ns.Settings = Settings
 
-local function Choices(parent, label, options, selected, onChange)
+local READER_SIZE = {
+    key = "readerSize", label = "Reader text size",
+    options = { { "small", "Small" }, { "standard", "Default" }, { "large", "Large" } },
+    tooltip = "Choose the text size when reading a note.",
+}
+local NOTE_SORT = {
+    key = "noteSort", label = "Note sort order",
+    options = { { "recent", "Last Edited" }, { "title", "Title (A–Z)" } },
+    tooltip = "Choose how notes are sorted within folders and search results. Pinned notes appear first.",
+}
+local registered = {}
+
+function Settings.RegisterNative(preferences, onChanged)
+    local native = _G.Settings
+    local category = native.RegisterVerticalLayoutCategory("Azeroth Field Notes")
+    for _, definition in ipairs({ READER_SIZE, NOTE_SORT }) do
+        local key = definition.key
+        local setting = native.RegisterAddOnSetting(category, addonName .. "_" .. key, key,
+            preferences, native.VarType.String, definition.label, Store.SETTING_DEFAULTS[key])
+        registered[key] = setting
+        setting:SetValueChangedCallback(function()
+            onChanged(key)
+        end)
+        native.CreateDropdown(category, setting, function()
+            local choices = native.CreateControlTextContainer()
+            for _, option in ipairs(definition.options) do
+                choices:Add(option[1], option[2])
+            end
+            return choices:GetData()
+        end, definition.tooltip)
+    end
+    native.RegisterAddOnCategory(category)
+end
+
+local function AddChoices(parent, label, definition, width)
+    local setting = registered[definition.key]
     local buttons = {}
-    local function Select(value)
-        selected = value
+    local function Refresh()
+        local value = setting:GetValue()
         for key, button in pairs(buttons) do
             button.selection:SetShown(key == value)
         end
+        return value
     end
     local first, previous
-    for _, option in ipairs(options) do
+    for _, option in ipairs(definition.options) do
         local value = option[1]
-        local button = Widgets.Button(parent, option[2], option[3], function()
-            if value ~= selected then
-                Select(value)
-                onChange(value)
+        local button = Widgets.Button(parent, option[2], width, function()
+            if value ~= setting:GetValue() then
+                setting:SetValue(value)
             end
         end)
         if previous then
@@ -33,11 +68,10 @@ local function Choices(parent, label, options, selected, onChange)
         button.selection:SetHeight(2)
         buttons[value], previous = button, button
     end
-    Select(selected)
-    return first
+    return first, Refresh
 end
 
-function Settings.New(parent, preferences, onBack, onReaderSize, onNoteSort)
+function Settings.New(parent, onBack)
     local page = CreateFrame("Frame", nil, parent)
     page:SetAllPoints()
     page:Hide()
@@ -55,7 +89,7 @@ function Settings.New(parent, preferences, onBack, onReaderSize, onNoteSort)
 
     local textSize = Widgets.Label(form, "GameFontHighlight")
     textSize:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -16)
-    textSize:SetText("Reader text size")
+    textSize:SetText(READER_SIZE.label)
 
     local example = CreateFrame("Frame", nil, form)
     example:SetSize(form:GetWidth(), 44)
@@ -67,16 +101,8 @@ function Settings.New(parent, preferences, onBack, onReaderSize, onNoteSort)
     sample:SetTextColor(0.91, 0.87, 0.78)
     sample:SetText("The road to Goldshire winds through Elwynn Forest.")
     local font = GameFontHighlight:GetFont()
-    sample:SetFont(font, Store.READER_TEXT_SIZES[preferences.readerSize])
 
-    local sizes = Choices(form, textSize, {
-        { "small", "Small", 74 }, { "standard", "Default", 74 }, { "large", "Large", 74 },
-    }, preferences.readerSize, function(value)
-        local size = Store.READER_TEXT_SIZES[value]
-        preferences.readerSize = value
-        sample:SetFont(font, size)
-        onReaderSize(size)
-    end)
+    local sizes, RefreshReaderSize = AddChoices(form, textSize, READER_SIZE, 74)
     example:SetPoint("TOPLEFT", sizes, "BOTTOMLEFT", 0, -9)
 
     local divider = Widgets.Swatch(form, "BORDER", 0.45, 0.33, 0.21, 0.65)
@@ -86,12 +112,14 @@ function Settings.New(parent, preferences, onBack, onReaderSize, onNoteSort)
 
     local sort = Widgets.Label(form, "GameFontHighlight")
     sort:SetPoint("TOPLEFT", divider, "BOTTOMLEFT", 0, -12)
-    sort:SetText("Note sort order")
-    Choices(form, sort, {
-        { "recent", "Last Edited", 102 }, { "title", "Title (A–Z)", 102 },
-    }, preferences.noteSort, function(value)
-        preferences.noteSort = value
-        onNoteSort()
-    end)
+    sort:SetText(NOTE_SORT.label)
+    local _, RefreshNoteSort = AddChoices(form, sort, NOTE_SORT, 102)
+
+    function page:Refresh()
+        local size = RefreshReaderSize()
+        sample:SetFont(font, Store.READER_TEXT_SIZES[size])
+        RefreshNoteSort()
+    end
+    page:Refresh()
     return page
 end

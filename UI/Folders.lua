@@ -87,7 +87,7 @@ function Folders:Destinations(menu, movingFolder, enabled, move)
         local group = menu:CreateButton(scope.label .. " Folders")
         group:SetScrollMode(252)
         group:SetMaximumWidth(285)
-        local rootTitle = movingFolder and "Top Level" or "Unfiled"
+        local rootTitle = movingFolder and "Top Level" or Store.DEFAULT_FOLDER_NAME
         local rootID = not movingFolder and scope.unfiledFolderID or nil
         group:CreateButton(rootTitle, function() move(rootID, scopeID) end):SetEnabled(enabled(rootID, scopeID))
         Visit(tree, scopeID, 0, nil, function(folder, depth)
@@ -285,7 +285,8 @@ local function MakeSection(self, scope)
     AddDropMarker(row)
     row.all = MakeRow(self, self.child, Folders.AllView(scope.id), "All " .. scope.label .. " Notes",
         "Interface\\Icons\\INV_Misc_Book_09")
-    row.unfiled = MakeRow(self, self.child, Folders.UnfiledView(scope), "Unfiled", "Interface\\Icons\\INV_Misc_Note_01")
+    row.unfiled = MakeRow(self, self.child, Folders.UnfiledView(scope), Store.DEFAULT_FOLDER_NAME,
+        "Interface\\Icons\\INV_Misc_Note_01")
     row.unfiled.unfiledFolderID = scope.unfiledFolderID
 
     local label = Widgets.Label(row, "GameFontDisableSmall")

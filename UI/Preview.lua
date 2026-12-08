@@ -30,6 +30,7 @@ local COPY_ICON = {
 }
 local TRACK_BUTTON_WIDTH = 72
 local TRACK_BUTTON_HEIGHT = 23
+local DEFAULT_TEXT_SIZE = ns.Store.ReaderTextSize()
 local HEADING_SIZE = { 23, 19, 16, 14, 13, 12 }
 local ITALIC_FONT = "Interface\\AddOns\\" .. addonName .. "\\Media\\Cardo-Italic.ttf"
 local SELECTION_COLOR = { 0.22, 0.46, 0.75, 0.64 }
@@ -388,7 +389,7 @@ function Layout:Blocks(nodes, x, y, width, compact)
         end
         if kind == "heading" then
             local style = Copy(self.heading)
-            style.size = HEADING_SIZE[node.level]
+            style.size = HEADING_SIZE[node.level] + self.textSizeOffset
             y = self:Inline(node.runs, x, y + 3, width, style) + 5
         elseif kind == "paragraph" then
             y = self:Inline(node.runs, x, y, width, self.body) + (compact and 2 or 7)
@@ -914,7 +915,7 @@ function Preview:Reflow(resetScroll)
     self:HideBlockButtons()
     local layout = setmetatable({
         records = {}, copyBlocks = {}, ruler = self.ruler, body = self.body, heading = self.heading, code = self.code,
-        italic = self.italic,
+        italic = self.italic, textSizeOffset = self.body.size - DEFAULT_TEXT_SIZE,
         canTrack = self.tasksEditable and self.toggleTrack ~= nil,
         textParts = {}, textLength = 0, textTop = math.huge, textBottom = 0, listDepth = 0,
     }, Layout)
@@ -929,6 +930,14 @@ function Preview:Reflow(resetScroll)
         self.scroll:SetVerticalScroll(0)
     end
     self:Visible()
+end
+
+function Preview:SetTextSize(size)
+    if size == self.body.size then
+        return
+    end
+    self.body.size, self.heading.size, self.code.size = size, size - 1, size - 1
+    self:Reflow()
 end
 
 function Preview:SetBody(body, tasksEditable, document, keepScroll)
@@ -974,12 +983,14 @@ function Preview.New(parent, openLink, saveTask, toggleTrack, showCopy)
     ruler:Hide()
     local bodyFont = GameFontHighlight:GetFont()
     local codeFont = ChatFontSmall:GetFont()
-    local italicFont = ruler:SetFont(ITALIC_FONT, 14) and ITALIC_FONT or nil
+    local italicFont = ruler:SetFont(ITALIC_FONT, DEFAULT_TEXT_SIZE) and ITALIC_FONT or nil
     local self = setmetatable({
         scroll = scroll, child = child, ruler = ruler, openLink = openLink, saveTask = saveTask, italic = italicFont,
         toggleTrack = toggleTrack,
-        body = { font = bodyFont, size = 14 }, heading = { font = bodyFont, size = 13, strong = true },
-        code = { font = codeFont, size = 13 }, pools = { text = {}, image = {}, rect = {}, task = {}, track = {} },
+        body = { font = bodyFont, size = DEFAULT_TEXT_SIZE },
+        heading = { font = bodyFont, size = DEFAULT_TEXT_SIZE - 1, strong = true },
+        code = { font = codeFont, size = DEFAULT_TEXT_SIZE - 1 },
+        pools = { text = {}, image = {}, rect = {}, task = {}, track = {} },
         records = {}, copyBlocks = {}, active = {}, tasksEditable = false, textLength = 0,
     }, Preview)
     self.copyButton = MakeCopyButton(scroll, function(node)

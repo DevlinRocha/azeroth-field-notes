@@ -8,7 +8,7 @@ A small Markdown notebook for **World of Warcraft: Forever 1.60.1** (interface 1
 2. Extract the ZIP into the game's `_forever_\Interface\AddOns\` folder. Check that the resulting path ends in `AddOns\AzerothFieldNotes\AzerothFieldNotes.toc`.
 3. Start Forever and type **/fn** in chat. **/fieldnotes** and **/afn** also open the notebook.
 
-**Ctrl+N** opens the notebook when that key is unassigned. To choose another shortcut, use **Options → Keybindings → Azeroth Field Notes**.
+**Ctrl+N** is assigned the first time Azeroth Field Notes sees a keybinding set where the key is free and the notebook has no binding. Change or clear the shortcut in the notebook’s **Settings**, **Options → AddOns → Azeroth Field Notes**, or **Options → Keybindings → Azeroth Field Notes**. All three use WoW’s active keybinding set.
 
 ## Use
 
@@ -27,6 +27,7 @@ A small Markdown notebook for **World of Warcraft: Forever 1.60.1** (interface 1
 - **Recently Deleted** stays at the bottom of the sidebar. It shows deleted account notes and deleted notes for your current character together, with **Account** or **Character** on each note. Search covers both. Hover over **Restore** to see where the selected note will go.
 - Deleting a folder also sends its notes and subfolders' notes to **Recently Deleted**. Notes restored from a deleted folder go to **Recovered Notes** in the same section.
 - Drag the title bar to move the window. Drag the lower-right corner to resize it.
+- Click the gear beside the close button to change the reader text size or note sort order. **Back to Notes** returns to the same note. The same preferences are available under **Escape → Options → AddOns → Azeroth Field Notes**. Changes in either menu apply immediately to both.
 
 ## Markdown
 
@@ -58,10 +59,12 @@ WoW renders images from installed game files, such as `![Compass](Interface/Icon
 | File | Responsibility |
 | --- | --- |
 | `Addon.lua` and `Bindings.xml` | Addon lifecycle, slash commands, and the default and configurable keybindings |
+| `Shortcut.lua` | Reads and updates the notebook shortcut in WoW’s keybinding set |
 | `Store.lua` | SavedVariables, folder hierarchy, note lifecycle, search, sorting, and title excerpts |
 | `Markdown/Blocks.lua` and `Markdown/Inline.lua` | Markdown block and inline parsing into a document tree |
 | `Markdown/HTML.lua`, `Unicode.lua`, `UnicodeData.lua`, and `Entities.lua` | HTML boundaries, Unicode classification and case folding, and named entity lookup |
 | `UI/Notebook.lua` | Window, editor, search, selection, and note commands |
+| `UI/Settings.lua` | Shared preferences, native AddOns settings, and the notebook’s text size sample |
 | `UI/Folders.lua` | Folder sidebar, folder commands, and move menus |
 | `UI/Preview.lua` and `UI/Widgets.lua` | Reader layout, recycled render widgets, and shared WoW controls |
 | `UI/ItemLinks.lua` | Compact editor links and item name lookup |

@@ -1,9 +1,7 @@
 local addonName, ns = ...
 
-local DEFAULT_KEY = "CTRL-N"
-local BINDING = "AZEROTHFIELDNOTES_TOGGLE"
 local events = CreateFrame("Frame")
-local store, notebook, tracking, tracker, defaultActive
+local store, notebook, tracking, tracker, settingsCategory
 
 local STARTER_NOTE = [[
 # Elwynn Field Journal
@@ -49,24 +47,11 @@ https://worldofwarcraft.blizzard.com/
 BINDING_HEADER_AZEROTHFIELDNOTES = "Azeroth Field Notes"
 BINDING_NAME_AZEROTHFIELDNOTES_TOGGLE = "Toggle Azeroth Field Notes"
 
-local function UpdateShortcut()
-    if InCombatLockdown() then
-        events:RegisterEvent("PLAYER_REGEN_ENABLED")
-        return
-    end
-    events:UnregisterEvent("PLAYER_REGEN_ENABLED")
-    local current = GetBindingAction(DEFAULT_KEY) or ""
-    local active = GetBindingAction(DEFAULT_KEY, true) or ""
-    local isFree = current == "" and (active == "" or (defaultActive and active == BINDING))
-    local useDefault = not GetBindingKey(BINDING) and isFree
-    if useDefault == defaultActive then
-        return
-    end
-    defaultActive = useDefault
-    if useDefault then
-        SetOverrideBinding(events, false, DEFAULT_KEY, BINDING)
+local function InitializeShortcut()
+    if ns.Shortcut.InitializeDefault(store.data) then
+        events:UnregisterEvent("PLAYER_REGEN_ENABLED")
     else
-        ClearOverrideBindings(events)
+        events:RegisterEvent("PLAYER_REGEN_ENABLED")
     end
 end
 
@@ -107,6 +92,11 @@ events:SetScript("OnEvent", function(self, event, loaded)
                 store:Write(store:Create(), STARTER_NOTE)
             end
             AzerothFieldNotesDB = store.data
+            settingsCategory = ns.Settings.RegisterNative(store.data.settings, function(key)
+                if notebook then
+                    notebook:SettingChanged(key)
+                end
+            end)
             self:RegisterEvent("PLAYER_ENTERING_WORLD")
             LoadCharacter()
             tracking = ns.Tracking.New(store)
@@ -118,14 +108,15 @@ events:SetScript("OnEvent", function(self, event, loaded)
                 end
             end)
             self:RegisterEvent("PLAYER_LOGIN")
-            self:RegisterEvent("UPDATE_BINDINGS")
         end
     elseif event == "PLAYER_ENTERING_WORLD" then
         LoadCharacter()
+    elseif event == "PLAYER_LOGIN" then
+        LoadCharacter()
+        ns.Settings.RegisterShortcut(settingsCategory)
+        self:RegisterEvent("UPDATE_BINDINGS")
+        InitializeShortcut()
     else
-        if event == "PLAYER_LOGIN" then
-            LoadCharacter()
-        end
-        UpdateShortcut()
+        InitializeShortcut()
     end
 end)

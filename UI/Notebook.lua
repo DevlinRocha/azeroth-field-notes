@@ -8,6 +8,7 @@ ns.Notebook = Notebook
 
 local NAME = "AzerothFieldNotesFrame"
 local ROW_HEIGHT = 54
+local PINNED_HEADER_HEIGHT = 30
 local MIN_WINDOW_WIDTH = 660
 local MIN_FOLDER_WIDTH = 790
 
@@ -22,10 +23,9 @@ local function Row(self)
     row.edge:SetWidth(2)
     row.edge:SetPoint("TOPLEFT", 0, -1)
     row.edge:SetPoint("BOTTOMLEFT", 0, 1)
-    local line = Widgets.Swatch(row, "BORDER", 0.37, 0.29, 0.17, 0.6)
-    line:SetPoint("BOTTOMLEFT", 8, 0)
-    line:SetPoint("BOTTOMRIGHT", -5, 0)
-    line:SetHeight(1)
+    row.divider = Widgets.Swatch(row, "BORDER", 0.37, 0.29, 0.17, 0.6)
+    row.divider:SetPoint("BOTTOMLEFT", 8, 0)
+    row.divider:SetPoint("BOTTOMRIGHT", -5, 0)
 
     row.title = Widgets.Label(row, "GameFontNormal")
     row.title:SetPoint("TOPLEFT", 9, -8)
@@ -63,15 +63,32 @@ local function Row(self)
     return row
 end
 
+function Notebook:ListLayout()
+    local headerHeight = self.pinnedCount > 0 and PINNED_HEADER_HEIGHT or 0
+    local hiddenCount = self.pinnedCollapsed and self.pinnedCount or 0
+    return headerHeight, hiddenCount
+end
+
+function Notebook:SizeList()
+    local headerHeight, hiddenCount = self:ListLayout()
+    local disclosure = self.pinnedCollapsed and "Plus" or "Minus"
+    self.pinnedHeader.disclosure:SetTexture("Interface\\Buttons\\UI-" .. disclosure .. "Button-Up")
+    self.pinnedHeader:SetShown(headerHeight > 0)
+    Widgets.SizeScroll(self.list, self.listChild, headerHeight + (#self.notes - hiddenCount) * ROW_HEIGHT)
+end
+
 function Notebook:DrawRows()
     if not self.list:IsVisible() then
         return
     end
-    local first = math.floor(self.list:GetVerticalScroll() / ROW_HEIGHT) + 1
+    local headerHeight, hiddenCount = self:ListLayout()
+    local offset = math.max(0, self.list:GetVerticalScroll() - headerHeight)
+    local first = math.floor(offset / ROW_HEIGHT) + 1
     local slots = math.ceil(self.list:GetHeight() / ROW_HEIGHT) + 1
     for slot = 1, slots do
         local index = first + slot - 1
-        local note = self.notes[index]
+        local noteIndex = hiddenCount + index
+        local note = self.notes[noteIndex]
         local row = self.rows[slot]
         if note then
             if not row then
@@ -79,25 +96,26 @@ function Notebook:DrawRows()
                 self.rows[slot] = row
             end
             local title, excerpt = self.store:Summary(note)
-            local time = date("%b %d, %Y", note.deleted or note.updated)
+            local detail = date("%b %d, %Y", note.deleted or note.updated)
             row.note = note
             row:ClearAllPoints()
-            local y = -(index - 1) * ROW_HEIGHT
+            local y = -headerHeight - (index - 1) * ROW_HEIGHT
             row:SetPoint("TOPLEFT", self.listChild, "TOPLEFT", 0, y)
             row:SetPoint("TOPRIGHT", self.listChild, "TOPRIGHT", 0, y)
             row.title:SetText(Widgets.Literal(title))
             row.excerpt:SetText(Widgets.Literal(excerpt or ""))
-            local detail = note.pinned and not note.deleted and ("Pinned  •  " .. time) or time
-            local folder = self.store:GetFolder(note.folderID)
             if note.deleted then
                 local scope = self.store:GetScope(self.store:FolderScope(note.folderID))
-                detail = scope.label .. "  ·  " .. time
-            elseif self.showLocations and (folder or not note.folderID) then
+                detail = scope.label .. "  ·  " .. detail
+            else
+                local folder = self.store:GetFolder(note.folderID)
                 detail = detail .. "  ·  " .. (folder and folder.name or "Unfiled")
             end
             row.detail:SetText(Widgets.Literal(detail))
             row.selected:SetShown(note == self.note)
             row.edge:SetShown(note == self.note)
+            local endsPinned = noteIndex == self.pinnedCount and noteIndex < #self.notes
+            row.divider:SetHeight(endsPinned and 2 or 1)
             row:Show()
         elseif row then
             row:Hide()
@@ -125,13 +143,20 @@ function Notebook:RefreshList(resetScroll, selectMatch)
     if self.search.Instructions then
         self.search.Instructions:SetText(searchHint)
     end
-    self.showLocations = folderID == nil
     self.notes = self.store:List(self.inTrash, query, folderID, scopeID)
+    -- Store:List sorts active pinned notes first.
+    self.pinnedCount = 0
+    for index, note in ipairs(self.notes) do
+        if note.deleted or not note.pinned then
+            break
+        end
+        self.pinnedCount = index
+    end
     local count = #self.notes
     local detail = ("%d %s"):format(count, count == 1 and "note" or "notes")
     self.listCount:SetText(scope and (detail .. "  ·  " .. scope.label) or detail)
     self.move:SetEnabled(self.store:HasFolders())
-    Widgets.SizeScroll(self.list, self.listChild, count * ROW_HEIGHT)
+    self:SizeList()
     if resetScroll then
         self.list:SetVerticalScroll(0)
     end
@@ -247,6 +272,9 @@ function Notebook:OpenChecklist(noteID, checklistID)
     if not note or note.deleted then
         return
     end
+    if note.pinned then
+        self.pinnedCollapsed = false
+    end
     self.frame:Show()
     self:SetView(note.folderID or Store.UNFILED, note)
     self.preview:JumpToChecklist(checklistID)
@@ -271,10 +299,13 @@ function Notebook:SelectAndReveal(preferred)
     for index, note in ipairs(self.notes) do
         if note == preferred then
             self:Select(note)
-            local offset = self.list:GetVerticalScroll()
-            local top = (index - 1) * ROW_HEIGHT
-            local desired = math.min(top, math.max(offset, top + ROW_HEIGHT - self.list:GetHeight()))
-            self.list:SetVerticalScroll(math.min(desired, self.list:GetVerticalScrollRange()))
+            local headerHeight, hiddenCount = self:ListLayout()
+            if index > hiddenCount then
+                local offset = self.list:GetVerticalScroll()
+                local top = headerHeight + (index - hiddenCount - 1) * ROW_HEIGHT
+                local desired = math.min(top, math.max(offset, top + ROW_HEIGHT - self.list:GetHeight()))
+                self.list:SetVerticalScroll(math.min(desired, self.list:GetVerticalScrollRange()))
+            end
             return
         end
     end
@@ -502,6 +533,32 @@ local function SetupEditor(self, parent)
     end)
 end
 
+local function MakePinnedHeader(self)
+    local header = CreateFrame("Button", nil, self.listChild)
+    header:SetPoint("TOPLEFT")
+    header:SetPoint("TOPRIGHT")
+    header:SetHeight(PINNED_HEADER_HEIGHT)
+    header:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+
+    local label = Widgets.Label(header, "GameFontNormal")
+    label:SetPoint("LEFT", 9, 0)
+    label:SetText("Pinned")
+    header.disclosure = header:CreateTexture(nil, "ARTWORK")
+    header.disclosure:SetSize(12, 12)
+    header.disclosure:SetPoint("RIGHT", -8, 0)
+    local line = Widgets.Swatch(header, "BORDER", 0.45, 0.33, 0.21, 0.83)
+    line:SetPoint("BOTTOMLEFT", 8, 0)
+    line:SetPoint("BOTTOMRIGHT", -5, 0)
+    line:SetHeight(1)
+    header:SetScript("OnClick", function()
+        self.pinnedCollapsed = not self.pinnedCollapsed
+        self:SizeList()
+        self:DrawRows()
+    end)
+    header:Hide()
+    return header
+end
+
 local function SetupList(self, parent, width)
     local sidebar = Widgets.Column(parent, width, 0.44)
 
@@ -517,6 +574,7 @@ local function SetupList(self, parent, width)
     self.list:SetPoint("TOPLEFT", self.listCount, "BOTTOMLEFT", -9, -6)
     self.list:SetPoint("BOTTOMRIGHT", sidebar, "BOTTOMRIGHT", -25, 5)
     self.list.scrollBarHideable = true
+    self.pinnedHeader = MakePinnedHeader(self)
     self.list:HookScript("OnVerticalScroll", function() self:DrawRows() end)
     self.list:HookScript("OnSizeChanged", function() self:DrawRows() end)
     return sidebar
@@ -697,7 +755,7 @@ end
 function Notebook.New(store, tracking, tracker)
     local frame = CreateFrame("Frame", NAME, UIParent, "ButtonFrameTemplate")
     local self = setmetatable({
-        frame = frame, store = store, tracking = tracking, rows = {}, notes = {},
+        frame = frame, store = store, tracking = tracking, rows = {}, notes = {}, pinnedCount = 0,
     }, Notebook)
     SetupWindow(self)
     self.folders = Folders.New(self, frame.Inset, self.folderWidth)
